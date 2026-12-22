@@ -4,7 +4,7 @@
 # scripted tests and checks the results.
 #
 #   BMNEXT_ROMS=folder tools/hostsim/run_tests.sh
-#   tools/hostsim/run_tests.sh --bmnet-only    (the network's sockets only)
+#   tools/hostsim/run_tests.sh --bmnet-only    (the tests that need no ROMs)
 #
 # The NeXT's ROMs are not part of BMNeXT: BMNEXT_ROMS is a folder with
 # yours (searched with its subfolders for 64K and 128K .bin files, as
@@ -23,6 +23,12 @@ SIM=$HERE/build/bmnext_sim
 make -s -C "$HERE" build/bmnet_test || exit 1
 if ! "$HERE/build/bmnet_test"; then
     echo "bmnet's tests failed." >&2
+    exit 1
+fi
+# And DMA to addresses with no memory (dma.c).
+make -s -C "$HERE" build/dma_test || exit 1
+if ! "$HERE/build/dma_test"; then
+    echo "The DMA tests failed." >&2
     exit 1
 fi
 if [ "${1:-}" = "--bmnet-only" ]; then
@@ -299,6 +305,27 @@ run reboot "" '1200 webui reboot\n1260 quit\n'
 check_log reboot "reboot requested" "reboots"
 run coldstart "" '1200 webui coldstart\n1260 quit\n'
 check_log coldstart "Web UI: restart" "restarts the NeXT"
+
+echo "Wi-Fi settings changed in the menu keep the Wi-Fi key"
+# Menu, Network (five down), Wi-Fi Country (four down): GB. wifi NAME PSK TEXT
+wifi() {
+    mkdir -p "$OUT/$1"
+    printf 'country=US\n\nnetwork={\n\tssid="Home"\n\tpsk=%s\n\tkey_mgmt=WPA-PSK\n}\n' "$2" > "$OUT/$1/wpa_supplicant.conf"
+    run "$1" "" "$(key $F12 600)$(for i in 1 2 3 4 5; do key $DOWN $((605 + i * 5)); done)$(key $ENTER 640)$(for i in 1 2 3 4; do key $DOWN $((645 + i * 5)); done)$(key $ENTER 675)$(key 0x2a 680)$(key 0x2a 685)690 type GB\n$(key $ENTER 710)740 shot menu.ppm\n741 quit\n"
+    if grep -q "^country=GB" "$OUT/$1/wpa_supplicant.conf"; then
+        pass "$1: the country changed"
+    else
+        fail "$1" "the country didn't change (see out/$1/wpa_supplicant.conf)"
+    fi
+    if grep -qF "psk=$2" "$OUT/$1/wpa_supplicant.conf"; then
+        pass "$1: $3"
+    else
+        fail "$1" "the key was spoiled (see out/$1/wpa_supplicant.conf)"
+    fi
+}
+# As wpa_passphrase writes it, not in quotes.
+wifi wifikey 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef "a key of 64 hex digits kept"
+wifi wifiquote '"pass"word1"' "a password with a quote in it kept"
 
 echo "The power key (Pi 400: Fn+F10) shuts down"
 run powerkey "" "$(key $POWER 1200)1260 quit\n"

@@ -57,8 +57,8 @@ Disks); then it starts from that disk.
 
 Changing a hard disk restarts the NeXT.
 
-**USB sticks.** Disk images can be on a USB stick (FAT32 or FAT16), up to
-three at once. While a stick is plugged in, the menu's file browser has a
+**USB sticks.** Disk images can be on a USB stick (FAT32, exFAT or FAT16),
+up to three at once. While a stick is plugged in, the menu's file browser has a
 **[ Drives ]** entry, and `..` above a drive's top folder goes to it: a
 page with the SD card and each stick (*USB stick 1 (USB:)*, *2 (USB2:)*,
 *3 (USB3:)*). A disk on a stick is used from it, as from the card, so

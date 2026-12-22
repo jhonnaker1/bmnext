@@ -33,6 +33,19 @@ REV=$(svn info -r "$REV" "$URL" | sed -n 's/^Last Changed Rev: //p')
 rm -f "$TMP"/previous/src/*.BIN "$TMP"/previous/src/*.ASM
 rm -rf "$TMP/previous/disks"
 
+# Fixes from Previous's development branch, not in trunk at r1858
+# (docs/UPDATING.md). A trunk that has them, or has changed too much for
+# them, is left as it is.
+FIXES=$HERE/src/patches/previous_cpu_fixes.diff
+if patch -p1 -s -f --dry-run -d "$TMP/previous" < "$FIXES" >/dev/null 2>&1
+then
+    patch -p1 -s -d "$TMP/previous" < "$FIXES"
+    echo "Applied src/patches/previous_cpu_fixes.diff"
+else
+    echo "NOT applied: src/patches/previous_cpu_fixes.diff. If trunk r$REV has" >&2
+    echo "these fixes, delete it (docs/UPDATING.md); if not, port it." >&2
+fi
+
 rm -rf "$DEST"
 mv "$TMP/previous" "$DEST"
 echo "$REV" > "$DEST/SVN_REVISION"

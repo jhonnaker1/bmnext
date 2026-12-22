@@ -569,8 +569,8 @@ int ListEntry(void *ctx, const sd_info *info) {
 
   r->Write("{\"name\":");
   JsonString(r, info->name);
-  r->Printf(",\"size\":%lu,\"dir\":%s,\"mtime\":\"",
-            (unsigned long) info->size, info->is_dir ? "true" : "false");
+  r->Printf(",\"size\":%llu,\"dir\":%s,\"mtime\":\"",
+            (unsigned long long) info->size, info->is_dir ? "true" : "false");
   WriteDateTime(r, &info->mtime);
   r->Write("\"");
   char child[560];
@@ -695,7 +695,7 @@ void WebUiFsDownload(CSocket *socket, const char *query) {
     webhttp::SendText(socket, 404, "Not Found", "cannot open file\n");
     return;
   }
-  uint32_t size = sd_size(file);
+  uint64_t size = sd_size(file);
 
   const char *base = clean;
   for (const char *p = clean; *p != '\0'; p++) {
@@ -721,12 +721,12 @@ void WebUiFsDownload(CSocket *socket, const char *query) {
   int hn = snprintf(header, sizeof(header),
                     "HTTP/1.1 200 OK\r\n"
                     "Content-Type: application/octet-stream\r\n"
-                    "Content-Length: %lu\r\n"
+                    "Content-Length: %llu\r\n"
                     "Content-Disposition: attachment; filename=\"%s\"\r\n"
                     "Connection: close\r\n"
                     "Cache-Control: no-store\r\n"
                     "\r\n",
-                    (unsigned long) size, safe_name);
+                    (unsigned long long) size, safe_name);
   if (hn <= 0 || (unsigned) hn >= sizeof(header) ||
       !webhttp::SendAll(socket, header, (unsigned) hn)) {
     sd_close(file);

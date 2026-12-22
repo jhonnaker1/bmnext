@@ -119,11 +119,12 @@ private:
   void CopyLine(uint8_t *dst, uint32_t *line) const;
   void SetViewKms(int x, int y, int w, int h, double aspect, double scale);
   void PresentKms(bool wait_vsync);
-  // The sharp picture on the HVS: what each of the display's two buffers
+  // The sharp picture on the HVS: what each of the display's buffers
   // was last given of the view (KmsShadow(), 0 if there is no memory for
   // it), so only the lines that changed are drawn again.
   uint8_t *KmsShadow(unsigned buffer);
   bool KmsShows(unsigned buffer);
+  void ForgetKmsShadows(void);
   void WaitForVerticalSync(void);
   bool DrawnByArm(void) const;
   bool Can32(void) const;
@@ -190,8 +191,9 @@ private:
   unsigned m_nKmsSrcW, m_nKmsSrcH;
   double m_fKmsAspect, m_fKmsScale;  // the last SetViewKms()'s
   bool m_bKmsResize;                 // SetViewKms() again at the next frame
-  uint8_t *m_pKmsShadow[2];          // see KmsShadow()
-  bool m_bKmsShadowValid[2];
+  enum { KmsShadows = 3 };           // kms::Display::MaxBuffers
+  uint8_t *m_pKmsShadow[KmsShadows]; // see KmsShadow()
+  bool m_bKmsShadowValid[KmsShadows];
   unsigned m_nKmsShadowW, m_nKmsShadowH, m_nKmsShadowBytes;
   size_t m_nKmsShadowCap;            // bytes in each
 

@@ -7,10 +7,10 @@
  * scandir(), alphasort(): listing folders. Previous's own versions
  * (scandir.c) need dirent's d_reclen, which newlib's doesn't have.
  *
- * utime(), access(), chmod(): file dates, checks and permissions. FatFs
- * could set a file's date, but Circle's file system calls don't offer it;
- * everything on the SD card can be read and written (from BMCoco); a file
- * can't be made read only.
+ * utime(), lutimes(), access(), chmod(): file dates, checks and
+ * permissions. The dates are set by circle-newlib's utimes()
+ * (src/patches/newlib_file_times_patch.diff); everything on the SD card can
+ * be read and written (from BMCoco); a file can't be made read only.
  *
  * Only the Pi needs these: the PC test harness (tools/hostsim) has its C
  * library's. On a Mac, the harness needs Paths_GetMacScreenShotDir()
@@ -34,6 +34,9 @@
 #include <arpa/inet.h>
 #include <unistd.h>
 #include <utime.h>
+
+/* circle-newlib's MAX_OPEN_FILES */
+#define OPEN_FILES 20
 
 int alphasort(const struct dirent **a, const struct dirent **b)
 {
@@ -113,12 +116,26 @@ fail:
 	return -1;
 }
 
+/* An NFS client may set the date of a file still open here. FatFs dates a
+   file that was written to when it is closed, which would undo it, unless
+   it is synced first. */
+static void sync_open_files(void)
+{
+	int fd;
+	for (fd = 3; fd < 3 + OPEN_FILES; fd++)
+		fsync(fd);
+}
+
 int utime(const char *path, const struct utimbuf *times)
 {
-	(void) path;
-	(void) times;
-	errno = ENOSYS;
-	return -1;
+	struct timeval tv[2];
+	sync_open_files();
+	if (times == NULL)
+		return utimes(path, NULL);
+	tv[0].tv_sec = times->actime;
+	tv[1].tv_sec = times->modtime;
+	tv[0].tv_usec = tv[1].tv_usec = 0;
+	return utimes(path, tv);
 }
 
 int access(const char *path, int mode)
@@ -136,16 +153,14 @@ int chmod(const char *path, mode_t mode)
 	return -1;
 }
 
-/* The NeXT's network (SLiRP, Previous's NFS server). An NFS client setting
-   a file's times (lutimes()) is told it can't, as with utime(); SLiRP's
-   terminal redirections (chown(), getuid(), execvp()), which BMNeXT
-   doesn't use, fail. */
+/* The NeXT's network (SLiRP, Previous's NFS server). An NFS client sets a
+   file's times with lutimes(): FAT has no links, so it is utimes(). SLiRP's
+   terminal redirections (chown(), getuid(), execvp()), which BMNeXT doesn't
+   use, fail. */
 int lutimes(const char *path, const struct timeval times[2])
 {
-	(void) path;
-	(void) times;
-	errno = ENOSYS;
-	return -1;
+	sync_open_files();
+	return utimes(path, times);
 }
 
 int chown(const char *path, uid_t owner, gid_t group)

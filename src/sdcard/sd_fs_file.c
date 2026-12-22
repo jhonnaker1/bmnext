@@ -5,7 +5,7 @@
 
 #include <stddef.h>
 
-int sd_stat(const char *path, uint32_t *size, int *is_dir) {
+int sd_stat(const char *path, uint64_t *size, int *is_dir) {
   sd_info info;
   int rc = sd_stat_info(path, &info);
   if (rc == SD_OK) {

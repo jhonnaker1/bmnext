@@ -30,6 +30,35 @@ const char Dma_fileid[] = "Previous dma.c";
 
 #define LOG_DMA_LEVEL LOG_DEBUG
 
+/* BMNeXT: since WinUAE 6.1.0 beta24 (Previous r1880) a bus error only sets
+   hardware_bus_error, which the CPU's MMU functions look at after their own
+   accesses. Here it must end the transfer (CATCH), and must not be left for
+   the CPU's next access to take. */
+static inline void dma_check_bus_error(void) {
+    if (hardware_bus_error) {
+        hardware_bus_error = 0;
+        THROW(2);
+    }
+}
+static inline uint32_t dma_mem_get_long(uint32_t addr) {
+    uint32_t val = get_long(addr);
+    dma_check_bus_error();
+    return val;
+}
+static inline uint8_t dma_mem_get_byte(uint32_t addr) {
+    uint8_t val = get_byte(addr);
+    dma_check_bus_error();
+    return val;
+}
+static inline void dma_mem_put_long(uint32_t addr, uint32_t val) {
+    put_long(addr, val);
+    dma_check_bus_error();
+}
+static inline void dma_mem_put_byte(uint32_t addr, uint8_t val) {
+    put_byte(addr, val);
+    dma_check_bus_error();
+}
+
 typedef enum {
     CHANNEL_SCSI,       /* 0x00000010 */
     CHANNEL_SOUNDOUT,   /* 0x00000040 */
@@ -430,7 +459,7 @@ void dma_esp_write_memory(void) {
                 ESP_DMA_set_status();
 
                 while (dma[CHANNEL_SCSI].next<dma[CHANNEL_SCSI].limit && espdma_buf_size>0) {
-                    put_long(dma[CHANNEL_SCSI].next, dma_getlong(espdma_buf, DMA_BURST_SIZE-espdma_buf_size));
+                    dma_mem_put_long(dma[CHANNEL_SCSI].next, dma_getlong(espdma_buf, DMA_BURST_SIZE-espdma_buf_size));
                     dma[CHANNEL_SCSI].next+=4;
                     espdma_buf_size-=4;
                 }
@@ -476,7 +505,7 @@ void dma_esp_flush_buffer(void) {
                 espdma_buf_size++;
             }
             /* Write one long word to memory */
-            put_long(dma[CHANNEL_SCSI].next, dma_getlong(espdma_buf, espdma_buf_limit-espdma_buf_size));
+            dma_mem_put_long(dma[CHANNEL_SCSI].next, dma_getlong(espdma_buf, espdma_buf_limit-espdma_buf_size));
             dma[CHANNEL_SCSI].next += 4;
             espdma_buf_size -= 4;
             if (espdma_buf_size == 0) {
@@ -517,7 +546,7 @@ void dma_esp_read_memory(void) {
             /* Read data from memory to DMA channel FIFO (only if limit < FIFO size) */
             if (espdma_buf_limit<DMA_BURST_SIZE) {
                 while (dma[CHANNEL_SCSI].next<dma[CHANNEL_SCSI].limit && espdma_buf_limit<DMA_BURST_SIZE) {
-                    dma_putlong(get_long(dma[CHANNEL_SCSI].next), espdma_buf, espdma_buf_limit);
+                    dma_putlong(dma_mem_get_long(dma[CHANNEL_SCSI].next), espdma_buf, espdma_buf_limit);
                     dma[CHANNEL_SCSI].next+=4;
                     espdma_buf_limit+=4;
                     espdma_buf_size+=4;
@@ -605,7 +634,7 @@ void dma_mo_write_memory(void) {
                 break;
             } else { /* Empty DMA channel FIFO (only if limit reached FIFO size) */
                 while (dma[CHANNEL_DISK].next<dma[CHANNEL_DISK].limit && modma_buf_size>0) {
-                    put_long(dma[CHANNEL_DISK].next, dma_getlong(modma_buf, DMA_BURST_SIZE-modma_buf_size));
+                    dma_mem_put_long(dma[CHANNEL_DISK].next, dma_getlong(modma_buf, DMA_BURST_SIZE-modma_buf_size));
                     dma[CHANNEL_DISK].next+=4;
                     modma_buf_size-=4;
                 }
@@ -649,7 +678,7 @@ void dma_mo_read_memory(void) {
             /* Read data from memory to DMA channel FIFO (only if limit < FIFO size) */
             if (modma_buf_limit<DMA_BURST_SIZE) {
                 while (dma[CHANNEL_DISK].next<dma[CHANNEL_DISK].limit && modma_buf_limit<DMA_BURST_SIZE) {
-                    dma_putlong(get_long(dma[CHANNEL_DISK].next), modma_buf, modma_buf_limit);
+                    dma_putlong(dma_mem_get_long(dma[CHANNEL_DISK].next), modma_buf, modma_buf_limit);
                     dma[CHANNEL_DISK].next+=4;
                     modma_buf_limit+=4;
                     modma_buf_size+=4;
@@ -706,7 +735,7 @@ void dma_sndout_read_memory(void) {
         
         TRY(prb) {
             while (dma[CHANNEL_SOUNDOUT].next<dma[CHANNEL_SOUNDOUT].limit && snd_buffer_len<SND_BUFFER_LIMIT) {
-                snd_buffer[snd_buffer_len] = get_byte(dma[CHANNEL_SOUNDOUT].next);
+                snd_buffer[snd_buffer_len] = dma_mem_get_byte(dma[CHANNEL_SOUNDOUT].next);
                 dma[CHANNEL_SOUNDOUT].next++;
                 snd_buffer_len++;
             }
@@ -740,7 +769,7 @@ bool dma_sndin_write_memory(uint32_t val) {
         
         TRY(prb) {
             if (dma[CHANNEL_SOUNDIN].next<dma[CHANNEL_SOUNDIN].limit) {
-                put_long(dma[CHANNEL_SOUNDIN].next, val);
+                dma_mem_put_long(dma[CHANNEL_SOUNDIN].next, val);
                 dma[CHANNEL_SOUNDIN].next+=4;
             }
         } CATCH(prb) {
@@ -777,7 +806,7 @@ void dma_printer_read_memory(void) {
         
         TRY(prb) {
             while (dma[CHANNEL_PRINTER].next<dma[CHANNEL_PRINTER].limit && lp_buffer.size<lp_buffer.limit) {
-                lp_buffer.data[lp_buffer.size]=get_byte(dma[CHANNEL_PRINTER].next);
+                lp_buffer.data[lp_buffer.size]=dma_mem_get_byte(dma[CHANNEL_PRINTER].next);
                 lp_buffer.size++;
                 dma[CHANNEL_PRINTER].next++;
             }
@@ -837,7 +866,7 @@ void dma_enet_write_memory(bool eop) {
     
     TRY(prb) {
         while (dma[CHANNEL_EN_RX].next<dma[CHANNEL_EN_RX].limit && enet_rx_buffer.size>0) {
-            put_byte(dma[CHANNEL_EN_RX].next, enet_rx_buffer.data[enet_rx_buffer.limit-enet_rx_buffer.size]);
+            dma_mem_put_byte(dma[CHANNEL_EN_RX].next, enet_rx_buffer.data[enet_rx_buffer.limit-enet_rx_buffer.size]);
             enet_rx_buffer.size--;
             dma[CHANNEL_EN_RX].next++;
         }
@@ -879,7 +908,7 @@ bool dma_enet_read_memory(void) {
         
         TRY(prb) {
             while (dma[CHANNEL_EN_TX].next<ENADDR(dma[CHANNEL_EN_TX].limit) && enet_tx_buffer.size<enet_tx_buffer.limit) {
-                enet_tx_buffer.data[enet_tx_buffer.size]=get_byte(dma[CHANNEL_EN_TX].next);
+                enet_tx_buffer.data[enet_tx_buffer.size]=dma_mem_get_byte(dma[CHANNEL_EN_TX].next);
                 enet_tx_buffer.size++;
                 dma[CHANNEL_EN_TX].next++;
             }
@@ -938,7 +967,7 @@ void dma_m2m_write_memory(void) {
 
             TRY(prb) {
                 while (m2m_buffer_size < DMA_BURST_SIZE) {
-                    m2m_buffer[m2m_buffer_size]=get_byte(dma[CHANNEL_M2R].next);
+                    m2m_buffer[m2m_buffer_size]=dma_mem_get_byte(dma[CHANNEL_M2R].next);
                     m2m_buffer_size++;
                     dma[CHANNEL_M2R].next++;
                 }
@@ -957,7 +986,7 @@ void dma_m2m_write_memory(void) {
         TRY(prb) {
             /* Write the contents of the buffer to memory */
             while (m2m_buffer_size > 0) {
-                put_byte(dma[CHANNEL_R2M].next, m2m_buffer[DMA_BURST_SIZE-m2m_buffer_size]);
+                dma_mem_put_byte(dma[CHANNEL_R2M].next, m2m_buffer[DMA_BURST_SIZE-m2m_buffer_size]);
                 m2m_buffer_size--;
                 dma[CHANNEL_R2M].next++;
             }
@@ -986,7 +1015,7 @@ void dma_dsp_write_memory(uint8_t val) {
     
     TRY(prb) {
         if (dma[CHANNEL_DSP].next<dma[CHANNEL_DSP].limit) {
-            put_byte(dma[CHANNEL_DSP].next, val);
+            dma_mem_put_byte(dma[CHANNEL_DSP].next, val);
             dma[CHANNEL_DSP].next++;
         }
     } CATCH(prb) {
@@ -1014,7 +1043,7 @@ uint8_t dma_dsp_read_memory(void) {
     
     TRY(prb) {
         if (dma[CHANNEL_DSP].next<dma[CHANNEL_DSP].limit) {
-            val = get_byte(dma[CHANNEL_DSP].next);
+            val = dma_mem_get_byte(dma[CHANNEL_DSP].next);
             dma[CHANNEL_DSP].next++;
         }
     } CATCH(prb) {
@@ -1070,8 +1099,14 @@ uint8_t dma_scc_read_memory(void) {
         Log_Printf(LOG_DMA_LEVEL, "[DMA] Channel SCC: Read from memory at $%08x", dma[CHANNEL_SCC].next);
         
         if (dma[CHANNEL_SCC].next<dma[CHANNEL_SCC].limit) {
-            val = get_byte(dma[CHANNEL_SCC].next);
-            dma[CHANNEL_SCC].next++;
+            TRY(prb) {
+                val = dma_mem_get_byte(dma[CHANNEL_SCC].next);
+                dma[CHANNEL_SCC].next++;
+            } CATCH(prb) {
+                Log_Printf(LOG_WARN, "[DMA] Channel SCC: Bus error while reading from %08x",dma[CHANNEL_SCC].next);
+                dma[CHANNEL_SCC].csr &= ~DMA_ENABLE;
+                dma[CHANNEL_SCC].csr |= (DMA_COMPLETE|DMA_BUSEXC);
+            } ENDTRY
         }
         dma_interrupt(CHANNEL_SCC);
     } else {
@@ -1203,10 +1238,10 @@ void tdma_esp_flush_buffer(void) {
         for (i = 0; i < DMA_BURST_SIZE; i++) {
             if (dma[CHANNEL_SCSI].next<dma[CHANNEL_SCSI].limit) {
                 if (espdma_buf_size > 0) {
-                    put_byte(dma[CHANNEL_SCSI].next, espdma_buf[espdma_buf_limit-espdma_buf_size]);
+                    dma_mem_put_byte(dma[CHANNEL_SCSI].next, espdma_buf[espdma_buf_limit-espdma_buf_size]);
                     espdma_buf_size--;
                 } else {
-                    put_byte(dma[CHANNEL_SCSI].next, 0);
+                    dma_mem_put_byte(dma[CHANNEL_SCSI].next, 0);
                 }
                 dma[CHANNEL_SCSI].next++;
             }

@@ -8,6 +8,7 @@
 //
 
 #include "video.h"
+#include "layout.h"
 
 #include "../logging.h"
 
@@ -79,7 +80,7 @@ Pi4Video::Pi4Video(void)
   for (unsigned i = 0; i < 4; i++) {
     m_pLine[i] = 0;
   }
-  for (unsigned i = 0; i < 2; i++) {
+  for (unsigned i = 0; i < KmsShadows; i++) {
     m_pKmsShadow[i] = 0;
     m_bKmsShadowValid[i] = false;
   }
@@ -88,7 +89,7 @@ Pi4Video::Pi4Video(void)
 }
 
 Pi4Video::~Pi4Video(void) {
-  for (unsigned i = 0; i < 2; i++) {
+  for (unsigned i = 0; i < KmsShadows; i++) {
     delete[] m_pKmsShadow[i];
   }
   delete m_pKms;
@@ -278,7 +279,7 @@ int Pi4Video::SetDepth(int bits) {
   if (use32 != m_bUse32) {
     m_bUse32 = use32;
     // The other source: every line drawn again.
-    m_bKmsShadowValid[0] = m_bKmsShadowValid[1] = false;
+    ForgetKmsShadows();
   }
   return m_bUse32 ? 32 : 16;
 }
@@ -311,28 +312,11 @@ void Pi4Video::SetView(int x, int y, int w, int h, double aspect,
   m_nViewW = w;
   m_nViewH = h;
 
-  unsigned dest_h;
-  if (m_bFiltered) {
-    dest_h = (unsigned)(m_nHeight * scale);
-    m_nRepeat = 1;
-  } else {
-    unsigned repeat = (unsigned)(m_nHeight * scale) / (unsigned)h;
-    if (repeat == 0) {
-      repeat = 1;
-    }
-    m_nRepeat = repeat;
-    dest_h = repeat * h;
-  }
-  if (dest_h > m_nHeight) {
-    dest_h = m_nHeight;
-  }
-  if (dest_h == 0) {
-    dest_h = 1;
-  }
-  unsigned dest_w = (unsigned)(dest_h * aspect + 0.5);
-  if (dest_w > m_nWidth) {
-    dest_w = m_nWidth;
-  }
+  // src/av/layout.h: the height filled, the shape kept.
+  PictureLayout layout = LayOutPicture(m_nWidth, m_nHeight, (unsigned)w, (unsigned)h,
+                                       aspect, scale, !m_bFiltered);
+  m_nRepeat = layout.repeat;
+  unsigned dest_w = layout.w, dest_h = layout.h;
   const unsigned bytes = m_nDepth / 8;
   dest_w &= ~(16 / bytes - 1);
   if (dest_w == 0) {
@@ -589,7 +573,7 @@ bool Pi4Video::ResolutionChoice(void) const {
 
 void Pi4Video::Blank(void) {
   if (m_pKms != 0) {
-    m_bKmsShadowValid[0] = m_bKmsShadowValid[1] = false;
+    ForgetKmsShadows();
     m_pKms->Blank();
     return;
   }
@@ -607,7 +591,9 @@ void Pi4Video::Blank(void) {
 // multiples of the view's height, smooth and CRT filling the height (times
 // SCALE). Sharp and smooth hand the HVS the view as it is; the CRT shader
 // draws at the size shown, or a whole fraction of it no more than 1080
-// lines (720 curved and smooth), which the HVS enlarges sharply.
+// lines (720 curved and smooth), which the HVS enlarges sharply; or at the
+// most lines, enlarged smoothly, where the fraction is too few for the
+// scanlines (src/av/layout.h).
 void Pi4Video::SetViewKms(int x, int y, int w, int h, double aspect,
                           double scale) {
   if (scale <= 0.1 || scale > 1.0) {
@@ -620,28 +606,14 @@ void Pi4Video::SetViewKms(int x, int y, int w, int h, double aspect,
   m_fKmsAspect = aspect;
   m_fKmsScale = scale;
   // New buffers, or the picture somewhere else: drawn whole again.
-  m_bKmsShadowValid[0] = m_bKmsShadowValid[1] = false;
+  ForgetKmsShadows();
 
   const unsigned width = m_pKms->Width(), height = m_pKms->Height();
-  unsigned dest_h;
-  if (m_bFiltered) {
-    dest_h = (unsigned)(height * scale);
-  } else {
-    unsigned repeat = (unsigned)(height * scale) / (unsigned)h;
-    dest_h = (repeat == 0 ? 1 : repeat) * (unsigned)h;
-  }
-  if (dest_h > height) {
-    dest_h = height;
-  }
-  if (dest_h == 0) {
-    dest_h = 1;
-  }
-  unsigned dest_w = (unsigned)(dest_h * aspect + 0.5);
-  if (dest_w > width) {
-    dest_w = width;
-  }
-  unsigned dest_x = (width - dest_w) / 2;
-  unsigned dest_y = (height - dest_h) / 2;
+  // src/av/layout.h: the height filled, the shape kept.
+  PictureLayout layout = LayOutPicture(width, height, (unsigned)w, (unsigned)h, aspect,
+                                       scale, !m_bFiltered);
+  const unsigned dest_x = layout.x, dest_y = layout.y;
+  const unsigned dest_w = layout.w, dest_h = layout.h;
 
   unsigned src_w = (unsigned)w, src_h = (unsigned)h;
   bool nearest = !m_bSmooth;
@@ -649,10 +621,7 @@ void Pi4Video::SetViewKms(int x, int y, int w, int h, double aspect,
     // The ARM can't draw curved and smooth at more than 720 lines; the GPU
     // can.
     unsigned max_height = m_bCurvature && m_bSmooth && m_pGpu == 0 ? 720 : 1080;
-    unsigned divide = (dest_h + max_height - 1) / max_height;
-    src_w = dest_w / divide;
-    src_h = dest_h / divide;
-    nearest = true;
+    CrtDrawSize(dest_w, dest_h, (unsigned)h, max_height, &src_w, &src_h, &nearest);
     m_nKmsSrcW = src_w;
     m_nKmsSrcH = src_h;
     // While the GPU draws, the ARM's scaler isn't needed (it is set up
@@ -682,29 +651,36 @@ uint8_t *Pi4Video::KmsShadow(unsigned buffer) {
   // src/port/bigalloc.c), and the view changes with each visit to the menu.
   if (m_pKmsShadow[0] == 0) {
     m_nKmsShadowCap = (size_t)m_nSourceWidth * m_nSourceHeight * 4;
-    m_pKmsShadow[0] = new uint8_t[m_nKmsShadowCap];
-    m_pKmsShadow[1] = new uint8_t[m_nKmsShadowCap];
-    m_bKmsShadowValid[0] = m_bKmsShadowValid[1] = false;
+    for (unsigned i = 0; i < KmsShadows; i++) {
+      m_pKmsShadow[i] = new uint8_t[m_nKmsShadowCap];
+    }
+    ForgetKmsShadows();
   }
-  if (m_pKmsShadow[0] == 0 || m_pKmsShadow[1] == 0 ||
+  if (buffer >= KmsShadows || m_pKmsShadow[buffer] == 0 ||
       (size_t)m_nViewW * m_nViewH * SourceBytes() > m_nKmsShadowCap) {
     return 0;
   }
   const unsigned w = (unsigned)m_nViewW, h = (unsigned)m_nViewH;
   const unsigned bytes = SourceBytes();
   if (m_nKmsShadowW != w || m_nKmsShadowH != h || m_nKmsShadowBytes != bytes) {
-    m_bKmsShadowValid[0] = m_bKmsShadowValid[1] = false;
+    ForgetKmsShadows();
     m_nKmsShadowW = w;
     m_nKmsShadowH = h;
     m_nKmsShadowBytes = bytes;
   }
-  return m_pKmsShadow[buffer & 1];
+  return m_pKmsShadow[buffer];
+}
+
+void Pi4Video::ForgetKmsShadows(void) {
+  for (unsigned i = 0; i < KmsShadows; i++) {
+    m_bKmsShadowValid[i] = false;
+  }
 }
 
 // True if BUFFER holds the view as it is now.
 bool Pi4Video::KmsShows(unsigned buffer) {
   uint8_t *shadow = KmsShadow(buffer);
-  if (shadow == 0 || !m_bKmsShadowValid[buffer & 1]) {
+  if (shadow == 0 || !m_bKmsShadowValid[buffer]) {
     return false;
   }
   const size_t bytes = (size_t)m_nViewW * SourceBytes();
@@ -722,7 +698,7 @@ void Pi4Video::PresentKms(bool wait_vsync) {
   // now: nothing to draw or show (a big picture, the NeXT's 1120x832, a
   // million pixels, would otherwise be converted and written out sixty
   // times a second). Waits for the vertical blank are still waited for.
-  if (!m_bCrt && !wait_vsync && KmsShows(m_pKms->BackBuffer() ^ 1)) {
+  if (!m_bCrt && !wait_vsync && KmsShows(m_pKms->FrontBuffer())) {
     return;
   }
   unsigned pitch;
@@ -749,7 +725,7 @@ void Pi4Video::PresentKms(bool wait_vsync) {
     // changed since this buffer was last drawn.
     const unsigned back = m_pKms->BackBuffer();
     uint8_t *shadow = KmsShadow(back);
-    const bool known = shadow != 0 && m_bKmsShadowValid[back & 1];
+    const bool known = shadow != 0 && m_bKmsShadowValid[back];
     const size_t bytes = (size_t)m_nViewW * SourceBytes();
     int first = m_nViewH, last = -1;
     for (int y = 0; y < m_nViewH; y++) {
@@ -777,9 +753,9 @@ void Pi4Video::PresentKms(bool wait_vsync) {
       last = y;
     }
     if (shadow != 0) {
-      m_bKmsShadowValid[back & 1] = true;
+      m_bKmsShadowValid[back] = true;
     }
-    // Only the lines drawn go from the cache to memory (none: the other
+    // Only the lines drawn go from the cache to memory (none: the
     // buffer is just shown again).
     m_pKms->EndFrame(wait_vsync, last < 0 ? 0 : (unsigned)first,
                      last < 0 ? 0 : (unsigned)(last - first + 1));

@@ -1,5 +1,47 @@
 # Changelog
 
+## Unreleased
+
+From BMMacintosh 0.4.0, BMDOS and BMAtariST:
+
+- Pi 4 and 5: three picture buffers and display lists instead of two, so
+  the NeXT doesn't wait for the display to be done with a buffer before it
+  can draw the next frame (two on the Pi 5 where three don't fit in the
+  firmware's framebuffer)
+- The CRT effect's scanlines on displays of more than 1080 lines, such as
+  1920x1200: the NeXT's 832 lines were drawn at 600, and the scanlines
+  vanished. They are drawn at 1080 now
+- The picture keeps its shape on a display narrower than it, such as a 5:4
+  monitor (1280x1024): with smooth scaling or the CRT effect, and on the
+  Pi 3 and older, it was squashed to the display's width
+- Changing a Wi-Fi setting in the menu keeps a Wi-Fi key of 64 hex digits
+  (it was cut to 63 and put in quotes, which broke Wi-Fi) and a password
+  with a " in it
+- Requests to the firmware from two cores can't mix up their answers, such
+  as the Pi 5's fan reading a wrong temperature
+- Files the NeXT sees over NFS have their dates: it saw 1970 for all of
+  them, and setting a date did nothing
+- USB sticks can be exFAT, as those over 32 GB are sold. The SD card is
+  still FAT32
+- USB receivers whose mouse was found but didn't move, for having a
+  vendor-specific part before it (from BMAmiga; unconfirmed on such a
+  receiver)
+
+From Previous's development branch (r1859, r1869, r1877 and r1880, with
+WinUAE's CPU fixes up to the end of November 2026):
+
+- Memory faults: variables the compiler could lose when an instruction is
+  interrupted by one are kept
+- 68030: instructions restarted after a fault put back the right stack
+  pointer, and a fault whose access the system completed itself isn't
+  repeated forever
+- 68040: a bus error reports the address the program used, not the one the
+  MMU made of it, and writes use the page's own cache setting
+- DMA to an address with no memory still ends with a bus error, which the
+  change above would have given to the program instead (BMNeXT's own fix)
+- Floating point: subtracting a negative infinity from an infinity gives
+  the right sign
+
 ## 0.3.0 (2026-11-19)
 
 From BMA800XL 1.4.3 to 1.4.6 (by way of BMMacintosh 0.3.0):

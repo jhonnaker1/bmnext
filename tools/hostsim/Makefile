@@ -119,6 +119,11 @@ $(OUT)/bmnet_test: bmnet_test.c $(ROOT)/src/port/bmnet.c $(ROOT)/src/port/compat
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -Wall -I $(ROOT)/src/port -o $@ bmnet_test.c $(ROOT)/src/port/bmnet.c -lpthread
 
+# Previous's dma.c with a bus of the test's own (dma_test.c). No ROMs needed.
+$(OUT)/dma_test: dma_test.c $(PREVIOUS)/dma.c $(ROOT)/src/port/compat/previous_prefix.h
+	@mkdir -p $(dir $@)
+	$(CC) $(PREVIOUS_FLAGS) -Wall -o $@ dma_test.c $(PREVIOUS)/dma.c
+
 clean:
 	rm -rf $(OUT)
 
