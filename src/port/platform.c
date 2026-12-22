@@ -178,12 +178,15 @@ void bmnext_set_disk_activity(int on)
 
 /* ---- Files ---------------------------------------------------------------- */
 
-/* Previous writes the NeXT's disks straight to their images on the card.
+/* The NeXT's disks are written to their images within a tenth of a second
+   (diskcache.c).
    The Pi can be switched off at any time: everything is pushed out to the
    card once a second. */
 static void sync_files(void)
 {
 	int fd;
+	bmnext_disk_flush();
+	bmnext_disk_forget();
 	fflush(NULL);
 	for (fd = 3; fd < 30; fd++)
 		fsync(fd);
@@ -560,7 +563,9 @@ static void report_speed(double now)
 void bmnext_tick(void)
 {
 	double now = host_time();
-	double t = now;
+	double t;
+	bmnext_disk_tick();
+	t = host_time();
 	enet_next_poll();
 	bmnext_prof_add(PROF_NETWORK, t);
 	if (now >= next_frame) {
@@ -573,6 +578,7 @@ void bmnext_tick(void)
 	}
 	if (bmnext_menu_requested()) {
 		bmnext_release_keys();
+		bmnext_disk_flush();
 		Main_PauseEmulation(false);
 		bmnext_menu();
 		Main_UnPauseEmulation();

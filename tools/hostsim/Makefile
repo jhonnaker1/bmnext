@@ -127,6 +127,11 @@ $(OUT)/dma_test: dma_test.c $(PREVIOUS)/dma.c $(ROOT)/src/port/compat/previous_p
 	@mkdir -p $(dir $@)
 	$(CC) $(PREVIOUS_FLAGS) -Wall -o $@ dma_test.c $(PREVIOUS)/dma.c
 
+# The disk images' reads and writes (disk_test.c). No ROMs needed.
+$(OUT)/disk_test: disk_test.c $(ROOT)/src/port/diskcache.c $(ROOT)/src/port/bmnext.h
+	@mkdir -p $(dir $@)
+	$(CC) $(PREVIOUS_FLAGS) -Wall -fsanitize=address,undefined -o $@ disk_test.c
+
 clean:
 	rm -rf $(OUT)
 

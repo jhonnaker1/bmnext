@@ -143,7 +143,7 @@ PREVIOUS_DEBUG_SRCS = \
 PREVIOUS_PORT_SRCS = \
 	audio.c \
 	dialogs.c \
-	disktime.c \
+	diskcache.c \
 	gui_event.c \
 	host_next.c \
 	keymap.c \
@@ -241,10 +241,11 @@ ZLIB_CFLAGS = -DHAVE_UNISTD_H -DHAVE_STDARG_H -w
 # renamed (host_next.c has it).
 PREVIOUS_CFLAGS = -std=gnu11 -fwrapv -w -Wno-incompatible-pointer-types \
                   -Dhost_sleep_us=host_sleep_us64
-# The NeXT's disk drivers read and write their images through disktime.c,
-# which times it for the log.
+# The NeXT's disk drivers read and write their images through diskcache.c, in
+# bigger pieces.
 PREVIOUS_DISK_OBJS = scsi.o mo.o floppy.o
-PREVIOUS_DISK_CFLAGS = -DFile_Read=bmnext_disk_read -DFile_Write=bmnext_disk_write
+PREVIOUS_DISK_CFLAGS = -DFile_Read=bmnext_disk_read -DFile_Write=bmnext_disk_write \
+                       -DFile_Close=bmnext_disk_close
 PREVIOUS_CXXFLAGS = -std=gnu++17 -fwrapv -w -Dhost_sleep_us=host_sleep_us64
 
 # Previous's include folders, in its build's order (src/CMakeLists.txt),

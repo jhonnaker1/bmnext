@@ -321,7 +321,8 @@ fast the NeXT runs, the Pi's CPU clock and temperature, and what part of
 the emulator's time went to the picture, the network, sound and waiting.
 Below that come the average speed over the 10 seconds, the longest single
 wait of each kind, and how long the NeXT waited for its disks: the reads
-and writes, their time, the longest one and how many took over 50 ms. A
+and writes, in how many pieces they went from and to the card, their
+time, the longest one and how many took over 50 ms. A
 wait of a quarter of a second or more gets a line of its own.
 Choose where it goes with `enable_logging` in `cmdline.txt`:
 

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The NeXT's disks are written and read in bigger pieces: a write was 512
+  bytes at a time, 2 to 3 ms each on an SD card, and the NeXT waited for
+  every one, so saving a megabyte stopped it for seconds. Writes that
+  follow one another go to the card together, a tenth of a second later at
+  most; switching the Pi off without shutting down can lose that much
 - The log shows how long the NeXT waited for its disks every 10 seconds,
   any single wait of a quarter of a second or more, and the average speed
 

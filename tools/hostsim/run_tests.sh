@@ -31,6 +31,12 @@ if ! "$HERE/build/dma_test"; then
     echo "The DMA tests failed." >&2
     exit 1
 fi
+# And the disk images' reads and writes in big pieces (diskcache.c).
+make -s -C "$HERE" build/disk_test || exit 1
+if ! "$HERE/build/disk_test"; then
+    echo "The disk tests failed." >&2
+    exit 1
+fi
 if [ "${1:-}" = "--bmnet-only" ]; then
     exit 0
 fi
@@ -253,7 +259,7 @@ check_log blank "SCSI disk 0: Insert .*blank105\.sd" "the NeXT has it"
 mkdir -p "$OUT/disktime"
 dd if=/dev/zero of="$OUT/disktime/zero.sd" bs=1024 count=10240 2>/dev/null
 run disktime "" '1900 quit\n' 'nMachineType = 0\n[Boot]\nnBootDevice = 1\n[HardDisk]\nnDeviceType0 = 1\nszImageName0 = zero.sd\n'
-check_log disktime "BMNeXT: disk: [1-9][0-9]* reads [0-9]+ KB" "the log has the time the disk's reads took"
+check_log disktime "BMNeXT: disk: [1-9][0-9]* reads [0-9]+ KB in [1-9]" "the log has the time the disk's reads took"
 check_log disktime "BMNeXT: average speed (9[0-9]|10[0-9])% over 1[0-9] s" "and the average speed"
 # A disk on a USB stick (BMNEXT_USB: the folder usb/): Menu, Disks, SCSI
 # Disk 0, Insert a Disk Image (one down); the browser opens in disks/; up

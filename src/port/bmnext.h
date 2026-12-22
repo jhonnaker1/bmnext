@@ -8,6 +8,7 @@
 #ifndef BMNEXT_PORT_H_
 #define BMNEXT_PORT_H_
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifndef TRUE
@@ -118,8 +119,14 @@ void bmnext_prof_add(int kind, double start);
 /* The NeXT's CPU cycles so far, and how many a second its real CPU has. */
 unsigned long long bmnext_cycles(double *per_second);
 
-/* ---- disktime.c ----------------------------------------------------------- */
+/* ---- diskcache.c ---------------------------------------------------------- */
 
+/* Writes what the NeXT wrote to its disks to their images; 200 times a
+   second, only what has waited long enough. */
+bool bmnext_disk_flush(void);
+void bmnext_disk_tick(void);
+/* Forgets what was read ahead from them. */
+void bmnext_disk_forget(void);
 /* Logs how long the NeXT waited for its disks since the last call. */
 void bmnext_disk_report(void);
 
