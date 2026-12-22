@@ -39,6 +39,7 @@ simulator tests (`tools/hostsim`), but hasn't been tried on a Pi 4 yet.
 - No shutdown needed: just switch it off
 - A menu (F12) for the disks (blank ones too), the machine, ROM, memory,
   what it starts from, the mouse's speed, video, sound and network
+- Screen captures (Shift+F12), and profiles: more than one NeXT on the card
 - Optional Ethernet or Wi-Fi with BMC64's web UI: manage the SD card from a
   browser and start disk images
 - Disk images on USB sticks (up to three) as well as the SD card
@@ -80,6 +81,7 @@ core. See [docs/PI4.md](docs/PI4.md) and [docs/PI5.md](docs/PI5.md).
 | Key                      | Does                                              |
 |--------------------------|---------------------------------------------------|
 | F12                      | BMNeXT's menu                                     |
+| Shift+F12                | Saves a screen capture                            |
 | Windows / Command        | Command                                           |
 | Alt                      | Alternate                                         |
 | F10 or Delete            | The NeXT's Power key                              |

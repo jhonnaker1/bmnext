@@ -49,7 +49,8 @@ OBJS = src/main.o src/kernel.o src/logging.o src/options.o \
        $(addprefix src/port/,$(PREVIOUS_PORT_CXX_SRCS:.cpp=.o)) \
        src/network.o src/network_time_sync.o \
        src/webui/webui.o src/webui/webui_http.o src/webui/webui_fs.o \
-       src/webui/webui_machine.o src/webui/webui_assets.o \
+       src/webui/webui_machine.o src/webui/webui_jobs.o \
+       src/webui/webui_assets.o \
        src/sdcard/sd_fs_fatfs.o src/sdcard/sd_fs_file.o
 
 # Display and sound. The Pi 2 and 3 use the VideoCore through VCHIQ

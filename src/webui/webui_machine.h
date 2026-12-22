@@ -28,6 +28,8 @@ struct WebUiMachine {
   const char *settings;
   // Lowercase extensions Autostart accepts, ending with a null.
   const char *const *run_types;
+  // Those of the disk images that fit its drives.
+  const char *const *disk_types;
 };
 
 const WebUiMachine *WebUiMachineGet(void);

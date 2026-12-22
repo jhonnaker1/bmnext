@@ -379,3 +379,41 @@ void bmnext_screen_view(int *w, int *h, double *aspect)
 	*h = BMNEXT_FB_H;
 	*aspect = (double) BMNEXT_FB_W / BMNEXT_FB_H;
 }
+
+/* The picture shown, in its own colours (0xRRGGBB), BMNEXT_FB_W x
+   BMNEXT_FB_H, without what BMNeXT draws over it. FALSE if the NeXT isn't
+   running. For the screen captures (screen_capture.c). */
+int bmnext_screen_read(uint32_t *pixels)
+{
+	int x, y;
+	memset(pixels, 0, (size_t) BMNEXT_FB_W * BMNEXT_FB_H * sizeof *pixels);
+	if (last_source > 0 && nd_vram_for_slot(ND_BOARD_SLOT) != NULL) {
+		const uint32_t *vram = nd_vram_for_slot(ND_BOARD_SLOT);
+		if (!nd_video_enabled(ND_BOARD_SLOT))
+			return TRUE;
+		for (y = 0; y < BMNEXT_FB_H; y++)
+			for (x = 0; x < BMNEXT_FB_W; x++)
+				pixels[(size_t) y * BMNEXT_FB_W + x] =
+					vram[(size_t) y * ND_LINE_PX + x] & 0xffffffu;
+		return TRUE;
+	}
+	if (NEXTVideo == NULL)
+		return FALSE;
+	if (!Video_Enabled())
+		return TRUE;
+	for (y = 0; y < BMNEXT_FB_H; y++) {
+		int line_px = ConfigureParams.System.bTurbo ? BMNEXT_FB_W : BMNEXT_FB_W + 32;
+		uint32_t *dst = pixels + (size_t) y * BMNEXT_FB_W;
+		if (ConfigureParams.System.bColor) {
+			const uint8_t *src = NEXTVideo + (size_t) y * line_px * 2;
+			for (x = 0; x < BMNEXT_FB_W; x++, src += 2)
+				dst[x] = (src[0] >> 4) * 0x110000u | (src[0] & 15) * 0x1100u
+				         | (src[1] >> 4) * 0x11u;
+		} else {
+			const uint8_t *src = NEXTVideo + (size_t) y * line_px / 4;
+			for (x = 0; x < BMNEXT_FB_W; x++)
+				dst[x] = (~(src[x / 4] >> (6 - 2 * (x & 3))) & 3) * 0x555555u;
+		}
+	}
+	return TRUE;
+}

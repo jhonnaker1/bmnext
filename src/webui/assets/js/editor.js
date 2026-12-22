@@ -1,6 +1,6 @@
 // Overlay text editor for the device's config files (cmdline.txt,
-// config.txt, previous.cfg, bmnext.cfg, wpa_supplicant.conf), which the device decides:
-// the file list marks them "edit".
+// config.txt, previous.cfg, bmnext.cfg, wpa_supplicant.conf, and a profile's),
+// which the device decides: the file list marks them "edit".
 
 import { $, normPath } from "./util.js";
 import * as api from "./api.js";
@@ -8,7 +8,7 @@ import { rebootNow } from "./dashboard.js";
 
 // Files the emulator's own menus also write; a menu save overwrites edits
 // made here until the next reboot.
-const MENU_WRITTEN = /^bmnext\.cfg$/i;
+const MENU_WRITTEN = /^(bmnext|previous)\.cfg$/i;
 
 // The open editor, or null. Holds everything about the file being edited.
 let session = null;
@@ -41,8 +41,8 @@ function hintFor(name) {
     "file can stop BMNeXT starting; the previous version is kept as " +
     name + ".bak.";
   if (MENU_WRITTEN.test(name)) {
-    text += " Saving from the emulator's menus before you reboot " +
-      "overwrites your edits.";
+    text += " Changing settings, disks or profiles before you reboot can " +
+      "overwrite your edits.";
   }
   return text;
 }

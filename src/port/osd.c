@@ -113,9 +113,15 @@ static void fill_row(int row, uint16_t bg)
 
 static void clear_screen(void)
 {
-	int row;
+	uint16_t *pixels;
+	int row, x, pitch;
 	for (row = 0; row < OSD_ROWS; row++)
 		fill_row(row, C_BLACK);
+	/* And what is left below the last row. */
+	pixels = bmnext_framebuffer(&pitch) + OSD_ROWS * CELL_H * pitch;
+	for (row = OSD_ROWS * CELL_H; row < OSD_H; row++, pixels += pitch)
+		for (x = 0; x < OSD_COLS * CELL_W; x++)
+			pixels[x] = C_BLACK;
 }
 
 /* Text of at most WIDTH characters, cut with "..." if longer. */

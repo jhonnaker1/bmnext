@@ -19,7 +19,12 @@
  *                                  usb2/, usb3/)
  *   <frame> shot <file.ppm>        save the visible screen
  *   <frame> audio                  print audio statistics
- *   <frame> webui <reboot|coldstart>  a request from the web UI
+ *   <frame> webui <reboot|coldstart|capture>  a request from the web UI
+ *   <frame> capture-result [timeout]  the capture's answer (or give up)
+ *   <frame> job <name> [a] [| b]   a request with an answer (webjob.h): media,
+ *                                  profiles, insert, insert-hd, insert-cd,
+ *                                  eject, switch, create, rename, delete
+ *   <frame> job-result [timeout]   its answer (or give up)
  *   <frame> run <path>             the web UI starts a file
  *   <frame> quit                   end the test
  *
@@ -56,6 +61,8 @@
 
 #include "../../src/host.h"
 #include "live.h"
+#include "../../src/port/screen_capture.h"
+#include "../../src/port/webjob.h"
 
 /* From src/port/platform.c, called by the web UI on the Pi. */
 void bmnext_request_power(int power_off);
@@ -684,6 +691,38 @@ static void run_script(void)
 				bmnext_request_power(0);
 			else if (strstr(line + n, "coldstart"))
 				bmnext_request_coldstart();
+			else if (strstr(line + n, "capture"))
+				fprintf(stderr, "[sim] screen capture request: %s\n",
+				        bmnext_request_screen_capture() ? "queued" : "busy");
+		} else if (strcmp(cmd, "capture-result") == 0) {
+			char name[BMNEXT_CAPTURE_FILENAME_MAX];
+			enum bmnext_capture_result r =
+				bmnext_screen_capture_result(name, strstr(line + n, "timeout") != NULL);
+			fprintf(stderr, "[sim] screen capture result: %s\n",
+			        r == BMNEXT_CAPTURE_SAVED ? name
+			        : r == BMNEXT_CAPTURE_FAILED ? "failed"
+			        : r == BMNEXT_CAPTURE_TIMED_OUT ? "timed out" : "pending");
+		} else if (strcmp(cmd, "job") == 0) {
+			/* job NAME [A] [| B]: a web UI request, and its answer later */
+			static const char *const names[] = {
+				"media", "profiles", "insert", "insert-hd", "insert-cd", "eject",
+				"switch", "create", "rename", "delete"
+			};
+			char job_name[16] = "", a[600] = "", b[600] = "";
+			int j;
+			sscanf(line + n, " %15s %599[^|\n]|%599[^\n]", job_name, a, b);
+			while (a[0] && a[strlen(a) - 1] == ' ')
+				a[strlen(a) - 1] = '\0';
+			for (j = 0; j < 10 && strcmp(names[j], job_name) != 0; j++)
+				;
+			fprintf(stderr, "[sim] job %s: %s\n", job_name,
+			        j < 10 && bmnext_job_request(j, a, b + strspn(b, " ")) ? "queued" : "busy");
+		} else if (strcmp(cmd, "job-result") == 0) {
+			const char *text = "";
+			int status = bmnext_job_result(&text, strstr(line + n, "timeout") != NULL);
+			fprintf(stderr, "[sim] job result: %d %s\n", status, text);
+			if (status > 0 && status != 504)
+				bmnext_job_release();
 		} else if (strcmp(cmd, "audio") == 0) {
 			fprintf(stderr, "[sim] frame %ld: audio written %ld frames in %ld writes, "
 			        "queue before write min %.0f, after write max %.0f, underruns %ld, "

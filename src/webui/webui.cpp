@@ -14,7 +14,8 @@
 // POST /api/shutdown, POST /api/reset, GET /api/volumes, GET /api/fs/list, GET /api/fs/download,
 // POST /api/fs/upload, POST /api/fs/save, POST /api/fs/delete,
 // POST /api/fs/mkdir, POST /api/fs/rename, POST /api/fs/autostart,
-// POST /api/webui/disable.
+// POST /api/webui/disable; and those of webui_jobs.h (disks in the drives,
+// profiles, screen captures).
 //
 // When a PIN is configured, every request must carry HTTP Basic Auth
 // (Authorization: Basic base64(<user>:<pin>)); the username is ignored.
@@ -42,6 +43,7 @@
 #include "webui_assets.h"
 #include "webui_fs.h"
 #include "webui_http.h"
+#include "webui_jobs.h"
 #include "webui_machine.h"
 
 #include <circle/bcmpropertytags.h>
@@ -256,7 +258,7 @@ void HandleStatus(CSocket *socket) {
   ThrottledField(throttled, sizeof(throttled));
 
   // What this machine's web UI can do (webui_machine.h).
-  char caps[256];
+  char caps[384];
   if (WebUiMachineCapsJson(caps, sizeof(caps)) < 0) {
     SendText(socket, 500, "Internal Server Error", "status encode error\n");
     return;
@@ -265,7 +267,7 @@ void HandleStatus(CSocket *socket) {
   char machine[128];
   JsonText(WebUiMachineName(), machine, sizeof(machine));
 
-  char body[1024];
+  char body[1280];
   int length = snprintf(
       body, sizeof(body),
       "{\"hostname\":\"%s\",\"version\":\"%s\",\"git\":\"%s\",\"machine\":\"%s\","
@@ -641,6 +643,12 @@ boolean HandleConnection(CSocket *socket, const CIPAddress &client_ip,
                  (unsigned) strlen(ok));
     CLogger::Get()->Write(WEBUI_LOG, LogNotice,
                           "Hard reset requested via web UI");
+    return FALSE;
+  }
+
+  if ((is_get || is_post) &&
+      WebUiJobs(socket, is_post, target, query,
+                HasHeader(request, "x-bmnext-web:"))) {
     return FALSE;
   }
 

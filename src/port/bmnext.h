@@ -9,6 +9,7 @@
 #define BMNEXT_PORT_H_
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifndef TRUE
@@ -81,6 +82,12 @@ void bmnext_warm_reset(void);
    own settings dialog does), and the changes are saved in previous.cfg. */
 void bmnext_settings_begin(void);
 void bmnext_settings_apply(int force_reset);
+/* Reads the settings in CONFIG_FILE in place of those there (between the two
+   above), with BMNeXT's choices; it is then the file they are saved in. */
+void bmnext_settings_load(const char *config_file);
+/* Whether the ROMs the settings need are there; if not, what for in
+   MISSING. */
+int bmnext_rom_found(char *missing, size_t size);
 
 /* Looks for the machine's ROM in the card's roms folder if the one in the
    settings isn't there. */
@@ -143,6 +150,8 @@ void rpc_sockets_poll(void);
 void bmnext_menu(void);
 /* The machine emulated: "NeXTstation Turbo". */
 const char *bmnext_machine_text(void);
+/* The same for Previous's nMachineType, bTurbo and bColor. */
+const char *bmnext_machine_name(int type, int turbo, int color);
 
 /* ---- audio.c ---------------------------------------------------------------- */
 
@@ -175,6 +184,9 @@ void *bmnext_screen_pixels(int *pitch_px, int *bits);
 /* Copies the NeXT's display to the frame buffer, what changed of it (or
    all of it, FORCE). Returns TRUE if anything was copied. */
 int bmnext_screen_copy(int force);
+/* The picture in its own colours, 0xRRGGBB, BMNEXT_FB_W x BMNEXT_FB_H.
+   FALSE if the NeXT isn't running. */
+int bmnext_screen_read(uint32_t *pixels);
 /* The picture's size, and the display's aspect ratio for it. */
 void bmnext_screen_view(int *w, int *h, double *aspect);
 /* Lines at the bottom of the picture the notification and disk light are

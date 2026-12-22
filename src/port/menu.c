@@ -27,7 +27,9 @@
 
 #include "../host.h"
 #include "bmnext.h"
+#include "media.h"
 #include "osd.h"
+#include "profiles.h"
 
 #ifndef BMNEXT_VERSION
 #define BMNEXT_VERSION "dev"
@@ -95,7 +97,7 @@ static int browse(const char *title, const char *dir, const char *const exts[],
 
 /* Previous's disk images: raw images of whole disks (a SCSI disk, a CD, an
    optical disk or a floppy), whatever their name ends in. */
-static const char *const disk_exts[] = {"dsk", "img", "iso", "cdr", "raw", "hd", "od", "fd",
+static const char *const disk_exts[] = {"dsk", "img", "iso", "cdr", "raw", "hd", "sd", "dd", "od", "fd",
                                         "bin", NULL};
 
 static const char *const scsi_types[] = {"None", "Hard Disk", "CD-ROM", "Floppy", NULL};
@@ -206,8 +208,8 @@ static void scsi_menu(int target)
 			{"Eject", NULL, 0, T_EJECT},
 			{"Write Protected", NULL, check(t->bWriteProtected), T_PROTECT},
 		};
-		char path[FILENAME_MAX];
-		int chosen, i;
+		char path[FILENAME_MAX], why[120];
+		int chosen, i, ok = TRUE;
 		snprintf(title, sizeof title, "SCSI Disk %d", target);
 		chosen = osd_menu(title, items, sizeof items / sizeof items[0], &sel);
 		bmnext_settings_begin();
@@ -224,17 +226,7 @@ static void scsi_menu(int target)
 		case T_INSERT:
 			if (!browse("Insert a Disk Image", "disks", disk_exts, path, sizeof path))
 				break;
-			snprintf(t->szImageName, sizeof t->szImageName, "%s", path);
-			if (t->nDeviceType == SD_NONE)
-				t->nDeviceType = SD_HARDDISK;
-			t->bDiskInserted = true;
-			/* Previous starts a new NeXT in its ROM monitor (with no disk
-			   a NeXT can wait minutes for one to spin up): a hard disk
-			   in SCSI disk 0 is started from. Machine, Boot changes it. */
-			if (target == 0 && t->nDeviceType == SD_HARDDISK
-			    && ConfigureParams.Boot.nBootDevice == BOOT_ROM)
-				ConfigureParams.Boot.nBootDevice = BOOT_SCSI;
-			bmnext_settings_apply(t->nDeviceType == SD_HARDDISK);
+			ok = bmnext_media_insert(target, MEDIA_KIND_NONE, path, why, sizeof why);
 			break;
 		case T_CREATE:
 			if (!create_blank(hard_disk_sizes, path, sizeof path))
@@ -246,58 +238,56 @@ static void scsi_menu(int target)
 			bmnext_settings_apply(TRUE);
 			break;
 		case T_EJECT:
-			t->bDiskInserted = false;
-			bmnext_settings_apply(t->nDeviceType == SD_HARDDISK);
+			ok = bmnext_media_eject(target, why, sizeof why);
 			break;
 		case T_PROTECT:
-			t->bWriteProtected = !t->bWriteProtected;
-			bmnext_settings_apply(t->nDeviceType == SD_HARDDISK);
+			ok = bmnext_media_protect(target, !t->bWriteProtected, why, sizeof why);
 			break;
 		default:
 			return;
 		}
+		if (!ok)
+			osd_message(why, TRUE);
 		if (osd_closing())
 			return;
 	}
 }
 
-/* An optical (MO) or floppy drive: CONNECTED, INSERTED, PROTECTED and
-   NAME are its settings; BLANKS the blank disks that can be made for it
-   (NULL: none). */
-static void drive_menu(const char *title, bool *connected, bool *inserted, bool *protected_,
-                       char *name, size_t name_size, const struct blank_size *blanks)
+/* An optical (MO) or floppy drive (media.h); CONNECTED is its setting, and
+   BLANKS the blank disks that can be made for it (NULL: none). */
+static void drive_menu(int drive, bool *connected, const struct blank_size *blanks)
 {
 	enum { R_CONNECTED, R_INSERT, R_CREATE, R_EJECT, R_PROTECT };
 	int sel = 0;
 	for (;;) {
+		struct bmnext_drive d;
+		bmnext_media_get(drive, &d);
 		struct osd_item items[] = {
 			{"Drive Connected", NULL, check(*connected), R_CONNECTED},
-			{"Disk", *inserted && name[0] ? base_name(name) : "(empty)", OSD_ITEM_LABEL, -1},
+			{"Disk", d.inserted ? base_name(d.image) : "(empty)", OSD_ITEM_LABEL, -1},
 			{"", NULL, OSD_ITEM_LABEL, -1},
 			{"Insert a Disk Image...", NULL, OSD_ITEM_SUBMENU, R_INSERT},
 			{"Create a Blank Disk...", NULL, OSD_ITEM_SUBMENU, R_CREATE},
 			{"Eject", NULL, 0, R_EJECT},
-			{"Write Protected", NULL, check(*protected_), R_PROTECT},
+			{"Write Protected", NULL, check(d.write_protected), R_PROTECT},
 		};
-		char path[FILENAME_MAX];
-		int n_items = sizeof items / sizeof items[0], chosen, k;
+		char path[FILENAME_MAX], why[120];
+		int n_items = sizeof items / sizeof items[0], chosen, k, ok = TRUE;
 		if (blanks == NULL) {
 			/* No blank disks of this kind (optical disks). */
 			for (k = 4; k < n_items - 1; k++)
 				items[k] = items[k + 1];
 			n_items--;
 		}
-		chosen = osd_menu(title, items, n_items, &sel);
+		chosen = osd_menu(d.name, items, n_items, &sel);
 		bmnext_settings_begin();
 		switch (chosen) {
 		case R_CREATE:
 			if (!create_blank(blanks, path, sizeof path))
 				break;
-			snprintf(name, name_size, "%s", path);
-			*inserted = true;
-			*connected = true;
-			*protected_ = false;
-			bmnext_settings_apply(FALSE);
+			ok = bmnext_media_insert(drive, MEDIA_KIND_NONE, path, why, sizeof why)
+			     && (!d.write_protected
+			         || bmnext_media_protect(drive, FALSE, why, sizeof why));
 			break;
 		case R_CONNECTED:
 			*connected = !*connected;
@@ -306,22 +296,19 @@ static void drive_menu(const char *title, bool *connected, bool *inserted, bool 
 		case R_INSERT:
 			if (!browse("Insert a Disk Image", "disks", disk_exts, path, sizeof path))
 				break;
-			snprintf(name, name_size, "%s", path);
-			*inserted = true;
-			*connected = true;
-			bmnext_settings_apply(FALSE);
+			ok = bmnext_media_insert(drive, MEDIA_KIND_NONE, path, why, sizeof why);
 			break;
 		case R_EJECT:
-			*inserted = false;
-			bmnext_settings_apply(FALSE);
+			ok = bmnext_media_eject(drive, why, sizeof why);
 			break;
 		case R_PROTECT:
-			*protected_ = !*protected_;
-			bmnext_settings_apply(FALSE);
+			ok = bmnext_media_protect(drive, !d.write_protected, why, sizeof why);
 			break;
 		default:
 			return;
 		}
+		if (!ok)
+			osd_message(why, TRUE);
 		if (osd_closing())
 			return;
 	}
@@ -371,14 +358,10 @@ static void disks_menu(void)
 		if (chosen >= D_SCSI && chosen < D_SCSI + ESP_MAX_DEVS) {
 			scsi_menu(chosen - D_SCSI);
 		} else if (chosen >= D_MO && chosen < D_MO + MO_MAX_DRIVES) {
-			MODISK *d = &ConfigureParams.MO.drive[chosen - D_MO];
-			drive_menu(labels[ESP_MAX_DEVS + chosen - D_MO], &d->bDriveConnected,
-			           &d->bDiskInserted, &d->bWriteProtected, d->szImageName,
-			           sizeof d->szImageName, NULL);
+			drive_menu(MEDIA_OPTICAL + chosen - D_MO,
+			           &ConfigureParams.MO.drive[chosen - D_MO].bDriveConnected, NULL);
 		} else if (chosen == D_FLOPPY) {
-			FLPDISK *d = &ConfigureParams.Floppy.drive[0];
-			drive_menu("Floppy Drive", &d->bDriveConnected, &d->bDiskInserted,
-			           &d->bWriteProtected, d->szImageName, sizeof d->szImageName,
+			drive_menu(MEDIA_FLOPPY, &ConfigureParams.Floppy.drive[0].bDriveConnected,
 			           floppy_sizes);
 		} else {
 			return;
@@ -406,15 +389,25 @@ static const struct {
 };
 #define N_MACHINES ((int) (sizeof machines / sizeof machines[0]))
 
-static int machine_index(void)
+static int find_machine(int type, int turbo, int color)
 {
 	int i;
 	for (i = 0; i < N_MACHINES; i++)
-		if (machines[i].type == ConfigureParams.System.nMachineType
-		    && machines[i].turbo == ConfigureParams.System.bTurbo
-		    && machines[i].color == ConfigureParams.System.bColor)
+		if ((int) machines[i].type == type && machines[i].turbo == (turbo != 0)
+		    && machines[i].color == (color != 0))
 			return i;
 	return 0;
+}
+
+static int machine_index(void)
+{
+	return find_machine(ConfigureParams.System.nMachineType, ConfigureParams.System.bTurbo,
+	                    ConfigureParams.System.bColor);
+}
+
+const char *bmnext_machine_name(int type, int turbo, int color)
+{
+	return machines[find_machine(type, turbo, color)].name;
 }
 
 const char *bmnext_machine_text(void)
@@ -1102,12 +1095,104 @@ static void offer_reboot(void)
 		power(0);
 }
 
+/* ---- Profiles -------------------------------------------------------------- */
+
+/* Chooses a profile: with OTHERS, not Main nor the one running (those can't
+   be deleted). Returns FALSE for none. */
+static int choose_profile(const char *title, int others, struct bmnext_profile *chosen)
+{
+	static struct bmnext_profile list[PROFILES_MAX];
+	struct osd_item items[PROFILES_MAX];
+	const char *running = bmnext_profile_running()->id;
+	int n_all = bmnext_profiles_list(list), n = 0, sel = 0, i;
+	for (i = 0; i < n_all; i++) {
+		int is_running = strcmp(list[i].id, running) == 0;
+		if (others && (is_running || strcmp(list[i].id, PROFILE_MAIN) == 0))
+			continue;
+		if (is_running)
+			sel = n;
+		items[n++] = (struct osd_item) {list[i].name, is_running ? "running" : NULL, 0, i};
+	}
+	i = osd_menu(title, items, n, &sel);
+	if (i < 0)
+		return FALSE;
+	*chosen = list[i];
+	return TRUE;
+}
+
+/* Returns TRUE when the NeXT has restarted as another profile. */
+static int profiles_menu(void)
+{
+	enum { P_SWITCH, P_NEW, P_RENAME, P_DELETE };
+	int sel = 0;
+	for (;;) {
+		static struct bmnext_profile list[PROFILES_MAX];
+		const struct bmnext_profile *running = bmnext_profile_running();
+		int is_main = strcmp(running->id, PROFILE_MAIN) == 0;
+		struct osd_item items[] = {
+			{"Switch to", running->name, OSD_ITEM_SUBMENU, P_SWITCH},
+			{"New Profile from the Settings Now...", NULL, OSD_ITEM_SUBMENU, P_NEW},
+			{"Rename This Profile...", NULL, is_main ? OSD_ITEM_LABEL : OSD_ITEM_SUBMENU,
+			 is_main ? -1 : P_RENAME},
+			{"Delete a Profile", NULL,
+			 bmnext_profiles_list(list) > (is_main ? 1 : 2) ? OSD_ITEM_SUBMENU
+			                                                : OSD_ITEM_LABEL, P_DELETE},
+			{"", NULL, OSD_ITEM_LABEL, -1},
+			{"Each profile is a NeXT with its own machine, memory, ROM", NULL, OSD_ITEM_LABEL, -1},
+			{"and disks. Video, sound and network are the same in all.", NULL, OSD_ITEM_LABEL, -1},
+		};
+		struct bmnext_profile p;
+		char name[PROFILE_NAME_MAX + 1], text[100], why[120];
+		int ok = TRUE;
+		switch (osd_menu("Profiles", items, sizeof items / sizeof items[0], &sel)) {
+		case P_SWITCH:
+			if (!choose_profile("Switch to", FALSE, &p) || strcmp(p.id, running->id) == 0)
+				break;
+			snprintf(text, sizeof text, "Restart the NeXT as %s?", p.name);
+			if (!osd_confirm("Switch Profile", text))
+				break;
+			ok = bmnext_profile_switch(p.id, why, sizeof why);
+			if (ok)
+				return TRUE;
+			break;
+		case P_NEW:
+			name[0] = '\0';
+			if (osd_edit("Name of the New Profile", name, sizeof name, FALSE) && name[0]) {
+				ok = bmnext_profile_create(name, why, sizeof why);
+				if (ok) {
+					snprintf(text, sizeof text, "The NeXT now runs as %s.", name);
+					osd_message(text, TRUE);
+				}
+			}
+			break;
+		case P_RENAME:
+			snprintf(name, sizeof name, "%s", running->name);
+			if (osd_edit("Profile Name", name, sizeof name, FALSE) && name[0])
+				ok = bmnext_profile_rename(running->id, name, why, sizeof why);
+			break;
+		case P_DELETE:
+			if (!choose_profile("Delete a Profile", TRUE, &p))
+				break;
+			snprintf(text, sizeof text, "Delete %s? Its disk images are kept.", p.name);
+			if (osd_confirm("Delete Profile", text))
+				ok = bmnext_profile_delete(p.id, why, sizeof why);
+			break;
+		default:
+			return FALSE;
+		}
+		if (!ok)
+			osd_message(why, TRUE);
+		if (osd_closing())
+			return FALSE;
+	}
+}
+
 /* ---- Main menu ---------------------------------------------------------------- */
 
 void bmnext_menu(void)
 {
-	enum { M_DISKS, M_RESTART, M_MACHINE, M_VIDEO, M_SOUND, M_NETWORK, M_ABOUT,
-	       M_REBOOT, M_OFF };
+	enum { M_DISKS, M_RESTART, M_MACHINE, M_VIDEO, M_SOUND, M_NETWORK, M_PROFILES,
+	       M_ABOUT, M_REBOOT, M_OFF };
 	static int sel = 0;
 	char title[48], speed[48];
 
@@ -1123,6 +1208,7 @@ void bmnext_menu(void)
 			{"Video", NULL, OSD_ITEM_SUBMENU, M_VIDEO},
 			{"Sound", NULL, OSD_ITEM_SUBMENU, M_SOUND},
 			{"Network", NULL, OSD_ITEM_SUBMENU, M_NETWORK},
+			{"Profiles", bmnext_profile_running()->name, OSD_ITEM_SUBMENU, M_PROFILES},
 			{"About", NULL, OSD_ITEM_SUBMENU, M_ABOUT},
 			{"", NULL, OSD_ITEM_LABEL, -1},
 			{"Reboot", NULL, 0, M_REBOOT},
@@ -1142,6 +1228,7 @@ void bmnext_menu(void)
 		case M_VIDEO: video_menu(); break;
 		case M_SOUND: sound_menu(); break;
 		case M_NETWORK: network_menu(); break;
+		case M_PROFILES: leave = profiles_menu(); break;
 		case M_ABOUT: about(); break;
 		case M_REBOOT:
 			if (osd_confirm("Reboot", "Reboot BMNeXT?"))

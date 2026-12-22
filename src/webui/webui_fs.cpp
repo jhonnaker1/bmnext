@@ -320,10 +320,17 @@ boolean IsEditableName(const char *name) {
          CiEqual(name, "bmnext.cfg");
 }
 
-// The config files are editable only in the volume root.
+// The config files are editable only in the volume root, and a profile's
+// (src/port/profiles.c) in its folder.
 boolean IsEditablePath(const char *clean) {
   if (clean[0] != '/') return FALSE;
   const char *base = strrchr(clean, '/') + 1;
+  if (strncmp(clean, "/profiles/", 10) == 0) {
+    const char *in_folder = strchr(clean + 10, '/');
+    if (in_folder == 0) return CiEqual(base, "active.txt");
+    return in_folder + 1 == base &&
+           (CiEqual(base, "previous.cfg") || CiEqual(base, "profile.txt"));
+  }
   return base == clean + 1 && IsEditableName(base);
 }
 
@@ -1059,6 +1066,51 @@ void WebUiFsRename(CSocket *socket, const char *query) {
 
 // ---- autostart ----
 
+// The emulator core opens files through stdio, so it gets a path with its
+// volume ("SD:/disks/x.img", "USB:/disks/x.img"). FALSE if it is too long, with
+// the response sent.
+static boolean VolumePath(CSocket *socket, const char *clean, char *out,
+                          unsigned size) {
+  int n = clean[0] == '/' ? snprintf(out, size, "%s:%s",
+                                     circle_get_disk_volume(), clean)
+                          : snprintf(out, size, "%s", clean);
+  if (n < 0 || (unsigned) n >= size) {
+    webhttp::SendText(socket, 400, "Bad Request", "path too long\n");
+    return FALSE;
+  }
+  return TRUE;
+}
+
+boolean WebUiFsImagePath(CSocket *socket, const char *query, char *out,
+                         unsigned size) {
+  char clean[560];
+  if (ResolveTarget(socket, query, clean, sizeof(clean), TRUE) != 0) {
+    return FALSE;
+  }
+  sd_info info;
+  if (sd_stat_info(clean, &info) != SD_OK || info.is_dir) {
+    webhttp::SendText(socket, 404, "Not Found", "no such file\n");
+    return FALSE;
+  }
+  return VolumePath(socket, clean, out, size);
+}
+
+void WebUiFsSendOemJson(CSocket *socket, const char *json) {
+  CChunkedResponse r(socket, 200, "OK", "application/json");
+  if (!r.Begin()) {
+    return;
+  }
+  for (const char *p = json; *p != '\0';) {
+    const char *run = p;
+    while (*p != '\0' && (unsigned char) *p < 0x80) p++;
+    if (p > run) r.WriteN(run, (unsigned) (p - run));
+    for (; (unsigned char) *p >= 0x80; p++) {
+      EmitUtf8(&r, kCp850High[(unsigned char) *p - 0x80]);
+    }
+  }
+  r.Finish();
+}
+
 void WebUiFsAutostart(CSocket *socket, const char *query) {
   char clean[560];
   if (ResolveTarget(socket, query, clean, sizeof(clean), TRUE) != 0) {
@@ -1076,15 +1128,8 @@ void WebUiFsAutostart(CSocket *socket, const char *query) {
     return;
   }
 
-  // Runs later on the emulator core, through stdio, so it gets the path
-  // with its volume ("SD:/disks/x.dmg", "USB:/disks/x.dmg").
   char volume_path[600];
-  if ((unsigned) (clean[0] == '/'
-                      ? snprintf(volume_path, sizeof(volume_path), "%s:%s",
-                                 circle_get_disk_volume(), clean)
-                      : snprintf(volume_path, sizeof(volume_path), "%s", clean)) >=
-      sizeof(volume_path)) {
-    webhttp::SendText(socket, 400, "Bad Request", "path too long\n");
+  if (!VolumePath(socket, clean, volume_path, sizeof(volume_path))) {
     return;
   }
   // Failures are only logged there.

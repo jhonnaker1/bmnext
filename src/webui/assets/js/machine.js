@@ -4,7 +4,7 @@
 import * as api from "./api.js";
 
 // Nothing is offered until the device has answered.
-let current = { name: "", settings: "", run: new Set() };
+let current = { name: "", settings: "", run: new Set(), disk: new Set() };
 
 // Takes the machine from a /api/status answer.
 export function setMachine(status) {
@@ -13,6 +13,7 @@ export function setMachine(status) {
     name: (status && status.machine) || "",
     settings: caps.settings || "",
     run: new Set((caps.run || []).map((t) => String(t).toLowerCase())),
+    disk: new Set((caps.disk || []).map((t) => String(t).toLowerCase())),
   };
 }
 
@@ -39,3 +40,6 @@ export const mainSettingsFile = () => current.settings;
 
 // Whether Autostart accepts files with this extension.
 export const canRun = (ext) => current.run.has(String(ext).toLowerCase());
+
+// Whether files with this extension can go in one of its drives.
+export const isDiskImage = (ext) => current.disk.has(String(ext).toLowerCase());

@@ -8,7 +8,8 @@
  * then shows the display when it's time (bmnext_tick()).
  *
  * F12, the power key, a gamepad's Home button or Select and Start together
- * aren't the NeXT's: they ask for the menu (or to switch off).
+ * aren't the NeXT's: they ask for the menu (or to switch off). Nor is
+ * Shift+F12, a screen capture (screen_capture.c).
  *
  * This file is part of BMNeXT, a bare metal NeXT emulator for the
  * Raspberry Pi. See LICENSE for licensing details.
@@ -20,6 +21,7 @@
 
 #include "../host.h"
 #include "bmnext.h"
+#include "screen_capture.h"
 
 static int menu_requested;
 static int pad_last_menu[HOST_PADS];
@@ -30,6 +32,9 @@ int bmnext_menu_requested(void)
 	menu_requested = FALSE;
 	return r;
 }
+
+/* Which Shift keys are held, for Shift+F12. */
+static int shift_keys;
 
 /* Keys waiting to go to the NeXT. Its keyboard (kms.c) holds one event
    until the NeXT reads it, and the next one replaces it: two given in the
@@ -67,8 +72,15 @@ static void keyboard(void)
 				bmnext_request_power(1);
 			continue;
 		}
+		if (usage == USAGE_LSHIFT || usage == USAGE_RSHIFT) {
+			int key = usage == USAGE_LSHIFT ? 1 : 2;
+			shift_keys = pressed ? shift_keys | key : shift_keys & ~key;
+		}
 		if (usage == KEY_MENU) {
-			if (pressed)
+			/* With Shift, a screen capture. */
+			if (pressed && shift_keys)
+				bmnext_capture_key();
+			else if (pressed)
 				menu_requested = TRUE;
 			continue;
 		}
@@ -91,6 +103,8 @@ static void keyboard(void)
 void bmnext_drop_queued_keys(void)
 {
 	key_head = key_tail;
+	/* One let go in the menu isn't seen here. */
+	shift_keys = 0;
 }
 
 static void mouse(void)

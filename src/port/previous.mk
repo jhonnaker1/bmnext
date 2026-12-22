@@ -148,8 +148,12 @@ PREVIOUS_PORT_SRCS = \
 	host_next.c \
 	keymap.c \
 	main_next.c \
+	media.c \
+	profiles.c \
 	screen.c \
-	statusbar.c
+	screen_capture.c \
+	statusbar.c \
+	webjob.c
 
 # BMNeXT's C++ ones: the NeXTdimension's screen functions (nd_sdl.cpp's),
 # and its i860 thread, which skips the i860's wait loops.

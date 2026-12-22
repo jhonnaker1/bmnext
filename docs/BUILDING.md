@@ -100,11 +100,14 @@ Raspberry Pi. It runs scripted tests with your ROMs, starting the NeXT
 Computer, the NeXTstation and the NeXTstation Turbo Color to their ROM
 monitors: typing at the monitor, the menu and the settings it saves (mouse
 speed, boot device, a blank disk), a CPU that halts, a card with no ROM,
-web UI requests and the power key.
+web UI requests, screen captures, changing disks, profiles and the power key.
 
 ```
 BMNEXT_ROMS=/path/to/your/roms tools/hostsim/run_tests.sh
 ```
+
+`--part 1` and `--part 2` run half of them each, so that both can run at
+once (build first, with `make -C tools/hostsim`).
 
 Screenshots (`.ppm`) are written to `tools/hostsim/out/`.
 
@@ -163,6 +166,8 @@ with `tools/gen_webui_assets.py` whenever an asset changes.
 | `src/options.*`              | `cmdline.txt` options                       |
 | `src/host.h`                 | Interface between kernel and emulator       |
 | `src/port/main_next.c`       | Previous's main loop on one thread: start up, the CPU, its 200 Hz event handler |
+| `src/port/media.c`, `profiles.c`, `screen_capture.c` | The disks in the drives, profiles and screen captures |
+| `src/port/webjob.c`          | What the web UI asks of the emulator, with an answer |
 | `src/port/platform.c`        | Previous's front end: starting it, ROMs, showing the display, web UI requests |
 | `src/port/host_next.c`       | Previous's host functions (locks, atomics, time) on one thread |
 | `src/port/screen.c`          | The NeXT's display to the frame buffer (for Previous's src/gui-sdl/sdlscreen.c) |

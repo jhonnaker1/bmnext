@@ -5,6 +5,8 @@
 #
 #   BMNEXT_ROMS=folder tools/hostsim/run_tests.sh
 #   tools/hostsim/run_tests.sh --bmnet-only    (the tests that need no ROMs)
+#   tools/hostsim/run_tests.sh --part 1        (or 2: half of them, so that
+#                                              both can run at the same time)
 #
 # The NeXT's ROMs are not part of BMNeXT: BMNEXT_ROMS is a folder with
 # yours (searched with its subfolders for 64K and 128K .bin files, as
@@ -44,6 +46,14 @@ fi
 if [ -z "${BMNEXT_ROMS:-}" ] || [ ! -d "$BMNEXT_ROMS" ]; then
     echo "Set BMNEXT_ROMS to a folder with your NeXT ROMs." >&2
     exit 2
+fi
+
+# Part 2 is the screen captures, disks and profiles; part 1 the rest. Build
+# first (make -C tools/hostsim) when running both at once.
+PART=all
+if [ "${1:-}" = "--part" ]; then
+    PART=$2
+    OUT=$OUT/part$PART
 fi
 
 make -s -C "$HERE" -j"$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 2)" || exit 1
@@ -134,11 +144,72 @@ F12=0x45 DOWN=0x51 UP=0x52 ENTER=0x28 ESC=0x29 POWER=0x66 A=0x04
 # KEY USAGE FRAME: press at FRAME, release two frames later
 key() { printf '%d key %s 1\\n%d key %s 0\\n' "$2" "$1" $(($2 + 2)) "$1"; }
 
+# capture FRAME: Shift+F12
+capture() { printf '%d key 0xe1 1\\n' "$1"; key $F12 $(($1 + 2)); printf '%d key 0xe1 0\\n' $(($1 + 6)); }
+# is_capture NAME CAPTURE SHOT...: the PNG in screencaptures/ is the picture of
+# one of the screenshots (which have 5, 6 and 5 bits of each colour)
+is_capture() {
+    local name=$1 capture=$2 shot shots=()
+    shift 2
+    for shot in "$@"; do shots+=("$OUT/$name/$shot.ppm"); done
+    set -- "$name" "$capture"
+    if python3 - "$OUT/$1/screencaptures/$2.png" "${shots[@]}" <<'PY'
+import struct, sys, zlib
+def png(path):
+    d = open(path, 'rb').read()
+    assert d[:8] == b'\x89PNG\r\n\x1a\n'
+    at, chunks = 8, {}
+    while at < len(d):
+        n, kind = struct.unpack('>I4s', d[at:at + 8])
+        body = d[at + 8:at + 8 + n]
+        assert struct.unpack('>I', d[at + 8 + n:at + 12 + n])[0] == zlib.crc32(kind + body)
+        chunks[kind] = body
+        at += 12 + n
+    assert kind == b'IEND'
+    w, h, bits, mode = struct.unpack('>IIBB', chunks[b'IHDR'][:10])
+    raw, size = zlib.decompress(chunks[b'IDAT']), {2: 3, 3: 1}[mode]
+    assert bits == 8 and len(raw) == h * (w * size + 1)
+    out = b''
+    for y in range(h):
+        line = raw[y * (w * size + 1):(y + 1) * (w * size + 1)]
+        assert line[0] == 0
+        out += line[1:]
+    if mode == 3:
+        pal = chunks[b'PLTE']
+        out = b''.join(pal[i * 3:i * 3 + 3] for i in out)
+    return w, h, out
+w, h, picture = png(sys.argv[1])
+masks = (0xf8, 0xfc, 0xf8)
+def is_shot(path):
+    _, size, _, frame = open(path, 'rb').read().split(b'\n', 3)
+    return size == b'%d %d' % (w, h) and len(frame) == len(picture) and all(
+        (a ^ b) & masks[i % 3] == 0 for i, (a, b) in enumerate(zip(picture, frame)))
+assert any(is_shot(path) for path in sys.argv[2:])
+PY
+    then
+        pass "$1: $2.png is the NeXT's screen"
+    else
+        fail "$1" "$2.png isn't the NeXT's screen"
+    fi
+}
+
+# job FRAME JOB: a web UI request (webjob.c), and its answer 40 frames later
+job() { printf '%d job %s\\n%d job-result\\n' "$1" "$2" $(($1 + 40)); }
+# no_log NAME REGEX MESSAGE: the log must not contain REGEX
+no_log() {
+    if grep -Eq "$2" "$OUT/$1/log.txt"; then
+        fail "$1" "$3 (see out/$1/log.txt)"
+    else
+        pass "$1: $3"
+    fi
+}
+
 # [System] settings as Previous's Configuration_SetSystemDefaults() makes
 # them for each machine.
 STATION='nMachineType = 2\nbTurbo = FALSE\nbColor = FALSE\nnCpuLevel = 4\nnCpuFreq = 25\nn_FPUType = 68040\nnSCSI = 1\nnRTC = 0\nbADB = FALSE\nbNBIC = FALSE\nbDSPMemoryExpansion = TRUE\n'
 TURBOCOLOR='nMachineType = 2\nbTurbo = TRUE\nbColor = TRUE\nnCpuLevel = 4\nnCpuFreq = 33\nn_FPUType = 68040\nnSCSI = 1\nnRTC = 1\nbADB = TRUE\nbNBIC = FALSE\nbDSPMemoryExpansion = TRUE\n'
 
+if [ "$PART" != 2 ]; then
 echo "The NeXT Computer (68030) starts to its ROM monitor"
 run boot "" '900 shot a.ppm\n1800 shot b.ppm\n1801 quit\n'
 check_log boot "Loading ROM from .*roms/" "a ROM found in roms/"
@@ -318,6 +389,162 @@ check_log reboot "reboot requested" "reboots"
 run coldstart "" '1200 webui coldstart\n1260 quit\n'
 check_log coldstart "Web UI: restart" "restarts the NeXT"
 
+fi
+
+if [ "$PART" != 1 ]; then
+echo "Screen captures (Shift+F12, and the web UI's)"
+mkdir -p "$OUT/capture/screencaptures"
+echo other > "$OUT/capture/screencaptures/000007-other.png"
+run capture "" "1200 shot before.ppm\n$(capture 1210)1230 shot saved.ppm\n1450 shot after.ppm\n1460 webui capture\n1460 capture-result\n1460 webui capture\n1465 capture-result\n$(key $F12 1480)1500 shot menu.ppm\n1501 webui capture\n1506 capture-result\n$(key $ESC 1520)1700 shot end.ppm\n1701 quit\n"
+check_log capture "Screen capture saved: .*screencaptures/000008-next-computer\.png" "Shift+F12: numbered after the highest there"
+check_log capture "screen capture result: pending" "the web UI waits for the file"
+check_log capture "screen capture request: busy" "one web UI request at a time"
+check_log capture "screen capture result: 000009-next-computer\.png" "the web UI gets the name"
+check_log capture "screen capture result: 000010-next-computer\.png" "one while the menu is open"
+differ capture before saved
+same capture before after
+differ capture before menu
+same capture before end
+for n in 08 09 10; do is_capture capture "0000$n-next-computer" before; done
+if [ "$(cat "$OUT/capture/screencaptures/000007-other.png")" = other ]; then
+    pass "capture: files there are left alone"
+else
+    fail "capture" "a file there was overwritten"
+fi
+run capturecolor "" "1800 shot a.ppm\n$(capture 1810)1840 quit\n" "$TURBOCOLOR"
+is_capture capturecolor 000001-nextstation-turbo-color a
+run capturestation "" "1800 shot a.ppm\n$(capture 1810)1840 quit\n" "$STATION"
+is_capture capturestation 000001-nextstation a
+if ls "$OUT/roms" | grep -Eiq '^nd[_-]|dimension'; then
+    run capturend "nd_screen=dimension" "1800 shot a.ppm\n$(capture 1810)1840 quit\n" \
+        "${STATION/nMachineType = 2/nMachineType = 1}[Dimension]\nbEnabled0 = TRUE\n"
+    is_capture capturend 000001-nextcube a
+fi
+mkdir -p "$OUT/capturefail"
+touch "$OUT/capturefail/screencaptures"
+run capturefail "" '600 webui capture\n600 capture-result timeout\n610 webui capture\n620 capture-result\n630 quit\n'
+check_log capturefail "screen capture result: timed out" "the web UI can give up"
+check_log capturefail "screen capture result: failed" "the web UI hears of a failure"
+check_log capturefail "Screen capture: cannot" "a failure is logged"
+
+echo "Disks put in and taken out while the NeXT runs"
+# images NAME: a CD-ROM, a floppy, an optical disk, a hard disk and a file
+# that is no floppy
+images() {
+    mkdir -p "$OUT/$1/disks"
+    dd if=/dev/zero of="$OUT/$1/disks/cd.iso" bs=2048 count=512 2>/dev/null
+    dd if=/dev/zero of="$OUT/$1/disks/cd2.iso" bs=2048 count=1024 2>/dev/null
+    dd if=/dev/zero of="$OUT/$1/disks/floppy.fd" bs=1024 count=1440 2>/dev/null
+    dd if=/dev/zero of="$OUT/$1/disks/optical.od" bs=1024 count=1024 2>/dev/null
+    dd if=/dev/zero of="$OUT/$1/disks/hard.sd" bs=1024 count=10240 2>/dev/null
+    dd if=/dev/zero of="$OUT/$1/disks/hard2.sd" bs=1024 count=10240 2>/dev/null
+}
+# resets NAME N MESSAGE: the NeXT restarted N times
+resets() {
+    local n
+    n=$(grep -c '^- Reset$' "$OUT/$1/log.txt")
+    if [ "$n" -eq "$2" ]; then pass "$1: $3"; else fail "$1" "$3: $n restarts, not $2"; fi
+}
+DRIVES='[HardDisk]\nnDeviceType3 = 2\n[MagnetoOptical]\nbDriveConnected0 = TRUE\n[Floppy]\nbDriveConnected0 = TRUE\n'
+# Menu, Disks, SCSI Disk 3 (three down), Insert (one down), the first file;
+# then Eject (three down from Insert).
+images menucd
+run menucd "" "$(key $F12 600)$(key $ENTER 610)$(key $DOWN 620)$(key $DOWN 625)$(key $DOWN 630)$(key $ENTER 640)$(key $DOWN 650)$(key $ENTER 660)$(key $ENTER 690)$(key $F12 720)800 job media\n810 job-result\n$(key $F12 820)$(key $ENTER 830)$(key $ENTER 840)$(key $DOWN 850)$(key $DOWN 855)$(key $DOWN 860)$(key $ENTER 870)$(key $F12 890)900 job media\n910 job-result\n920 quit\n" "nMachineType = 0\n$DRIVES"
+check_log menucd "SCSI disk 3: Insert .*disks/cd\.iso" "the menu's CD-ROM is in the NeXT's drive"
+check_log menucd '"id":"sd3".*"kind":"cd","connected":true,"inserted":true,"protected":true,"image":".*disks/cd\.iso"' "and in the web UI's list"
+resets menucd 0 "without a restart"
+images media
+run media "" "$(job 600 'insert sd3 | disks/cd.iso')$(job 650 'insert sd3 | disks/cd2.iso')$(job 700 'insert fd0 | disks/floppy.fd')$(job 750 'insert mo0 | disks/optical.od')$(job 800 media)$(job 850 'insert fd0 | disks/cd.iso')$(job 900 'insert sd3 | disks/none.iso')$(job 950 'insert-hd sd3 | disks/hard.sd')$(job 1000 'insert sd9 | disks/hard.sd')$(job 1050 'eject sd3')$(job 1100 'eject sd3')$(job 1150 'eject fd0')$(job 1200 'eject mo0')1250 quit\n" "nMachineType = 0\n$DRIVES"
+check_log media "SCSI disk 3: Insert .*disks/cd\.iso" "the web UI puts in a CD-ROM"
+check_log media "SCSI disk 3: Insert .*disks/cd2\.iso" "another in its place"
+check_log media "Floppy disk 0: Insert .*floppy\.fd, 1440K" "a floppy"
+check_log media "MO disk 0: Insert .*optical\.od" "an optical disk"
+check_log media '"id":"fd0".*"inserted":true.*"image":".*disks/floppy\.fd"' "they are in the list"
+check_log media "job result: 409 Not a floppy disk image" "a floppy of the wrong size is refused"
+check_log media "job result: 409 The disk image can't be read" "and a file that isn't there"
+check_log media "job result: 409 SCSI Disk 3 is something else now" "and a hard disk in a CD-ROM drive"
+check_log media "job result: 400 There is no such drive" "and a drive that isn't there"
+check_log media "job result: 409 There is no disk in it" "an empty drive has nothing to eject"
+check_cfg media previous.cfg "^bDiskInserted3 = FALSE" "ejected, and saved so"
+check_log media "MO disk 0: Eject" "the optical disk ejected"
+resets media 0 "none of it restarts the NeXT"
+images mediahd
+run mediahd "" "$(job 600 'insert-hd sd1 | disks/hard.sd')$(job 700 'insert-cd sd2 | disks/cd.iso')$(job 800 'insert fd0 | disks/floppy.fd')$(key $F12 900)$(job 910 'insert-hd sd0 | disks/hard2.sd')1000 shot a.ppm\n$(job 1010 'eject sd1')$(job 1060 'insert-hd sd4 | disks/hard2.sd')1110 quit\n"
+check_log mediahd "SCSI disk 1: Insert .*hard\.sd" "a hard disk"
+check_cfg mediahd previous.cfg "^nDeviceType2 = 2" "a CD-ROM drive for a CD-ROM"
+check_cfg mediahd previous.cfg "^bDriveConnected0 = TRUE" "a floppy drive for a floppy"
+check_cfg mediahd previous.cfg "^nBootDevice = 1" "started from SCSI disk 0"
+check_cfg mediahd previous.cfg "^nDeviceType1 = 0" "a hard disk ejected is taken away"
+check_log mediahd "job result: 409 That disk image is already in SCSI Disk 0" "not one image in two drives"
+resets mediahd 5 "each restarts the NeXT"
+
+images mediastart
+run mediastart "" "$(job 600 'insert-hd sd1 | disks/hard.sd')700 run disks/hard.sd\n$(job 800 media)850 quit\n" "nMachineType = 0\n"
+check_log mediastart '"id":"sd0"[^}]*"inserted":true[^}]*hard\.sd"' "Start puts it in SCSI disk 0"
+check_log mediastart '"id":"sd1"[^}]*"inserted":false' "and out of the drive it was in"
+check_cfg mediastart previous.cfg "^nBootDevice = 1" "which the NeXT starts from"
+
+echo "Profiles"
+# create, change (Machine > Mouse Speed as in the mouse test), rename, back
+# to Main, delete.
+images profile
+run profile "" "$(job 600 'insert-hd sd0 | disks/hard.sd')$(job 700 'create NeXTSTEP 3.3!')$(job 750 'insert-cd sd2 | disks/cd.iso')$(job 850 profiles)$(job 900 'delete nextstep-3-3')$(job 950 'rename nextstep-3-3 | Work "disk"')$(job 1000 'rename main | Other')$(job 1050 'switch main')$(job 1150 'create Work')$(job 1200 'switch nothere')$(job 1250 'switch nextstep-3-3')$(job 1350 profiles)$(job 1400 'delete work')$(job 1450 'switch nextstep-3-3')1500 quit\n"
+check_log profile "job result: 200 OK" "requests done"
+check_log profile '"running":"nextstep-3-3".*"id":"main","name":"Main","machine":"NeXT Computer \(68030\)".*"name":"NeXTSTEP 3\.3!"' "a new profile runs, and is listed"
+check_log profile '"name":"Work \\"disk\\"".*"disks":\[\{"drive":"SCSI Disk 0","image":"hard\.sd"\},\{"drive":"SCSI Disk 2","image":"cd\.iso"\}\]' "renamed, with its own disks"
+check_log profile "job result: 409 The running profile can't be deleted" "the running one can't be deleted"
+check_log profile "job result: 409 Main keeps its name" "nor Main renamed"
+check_log profile "job result: 409 There is no such profile" "one that isn't there"
+check_log profile "is already running" "nor the running one switched to"
+check_cfg profile profiles/active.txt "^profile=nextstep-3-3$" "the one to start with"
+check_cfg profile profiles/nextstep-3-3/previous.cfg "^szImageName2 = .*cd\.iso" "its settings are its own"
+check_cfg profile previous.cfg "^nDeviceType2 = 0" "and Main's are Main's"
+if [ -e "$OUT/profile/profiles/work" ]; then
+    fail profile "the deleted profile is still there"
+else
+    pass "profile: one deleted, with its folder"
+fi
+# The next boot starts it; and one that can't be read, Main.
+run profile "" '600 quit\n'
+check_log profile "BMNeXT: profile Work \"disk\" .*profiles/nextstep-3-3/previous\.cfg" "it starts at the next boot"
+check_log profile "SCSI disk 2: Insert .*cd\.iso" "with its disks"
+echo "profile=gone" > "$OUT/profile/profiles/active.txt"
+run profile "" '600 job profiles\n640 job-result\n650 quit\n'
+check_log profile 'Profile "gone" can.t be read: started Main' "one that can't be read: Main"
+check_log profile '"running":"main","message":"Profile \\"gone\\"' "and the web UI says so"
+# A machine of another kind and back, without its ROM: refused, and the NeXT
+# goes on.
+run profilerom "" "$(job 1200 'create Station')1250 quit\n" "$STATION"
+sed -i.x "s/^nMachineType = 2/nMachineType = 0/;s/^bDSPMemoryExpansion.*//;s/^nCpuLevel = 4/nCpuLevel = 3/;s/^n_FPUType = .*/n_FPUType = 68882/;s/^nSCSI = 1/nSCSI = 0/" "$OUT/profilerom/previous.cfg"
+run profilerom "" "1200 shot station.ppm\n$(job 1210 'switch main')2400 shot cube.ppm\n$(job 2410 'switch station')3600 shot again.ppm\n3601 quit\n"
+check_log profilerom "CPU=68030, FPU=68882" "from a NeXTstation to a NeXT Computer"
+monitor profilerom cube
+same profilerom station again
+mkdir -p "$OUT/noprofilerom/profiles/turbo" "$OUT/noprofilerom/roms"
+find "$OUT/roms/" -size 65536c -exec cp {} "$OUT/noprofilerom/roms/" \;
+printf "[System]\n$TURBOCOLOR" > "$OUT/noprofilerom/profiles/turbo/previous.cfg"
+echo "name=Turbo" > "$OUT/noprofilerom/profiles/turbo/profile.txt"
+run noprofilerom "" "1200 shot before.ppm\n$(job 1210 'switch turbo')1300 shot after.ppm\n1301 quit\n"
+check_log noprofilerom "job result: 409 Turbo has no ROM for its NeXTstation Turbo Color" "a machine without a ROM is refused"
+check_cfg noprofilerom previous.cfg "^nMachineType = 0" "the settings stay as they were"
+same noprofilerom before after
+# Started with it, there is nothing to run: the web UI can still switch.
+echo "profile=turbo" > "$OUT/noprofilerom/profiles/active.txt"
+run noprofilerom "" "$(job 300 'switch main')400 quit\n"
+check_log noprofilerom "No ROM for the NeXTstation Turbo Color" "started with it, it says so"
+check_log noprofilerom "reboot requested" "and the web UI switches by rebooting"
+check_cfg noprofilerom profiles/active.txt "^profile=main$" "to Main"
+# Menu, Profiles (six down), New (one down), a name; Rename (two down).
+run profilemenu "" "$(key $F12 600)$(for i in 1 2 3 4 5 6; do key $DOWN $((605 + i * 5)); done)645 shot main.ppm\n$(key $ENTER 650)$(key $DOWN 660)$(key $ENTER 670)680 type Mine\n$(key $ENTER 710)725 shot made.ppm\n$(key $ENTER 730)745 shot menu.ppm\n$(key $UP 750)$(key $ENTER 760)$(key $UP 780)775 shot list.ppm\n$(key $ENTER 790)$(key $UP 800)805 shot ask.ppm\n$(key $ENTER 810)900 quit\n"
+check_cfg profilemenu profiles/mine/profile.txt "^name=Mine$" "New Profile"
+check_log profilemenu "BMNeXT: new profile Mine" "the NeXT runs as it"
+check_log profilemenu "BMNeXT: profile Main " "Switch to Main"
+check_cfg profilemenu profiles/active.txt "^profile=main$" "and it is the one to start with"
+resets profilemenu 1 "which restarts the NeXT"
+
+fi
+
+if [ "$PART" != 2 ]; then
 echo "Wi-Fi settings changed in the menu keep the Wi-Fi key"
 # Menu, Network (five down), Wi-Fi Country (four down): GB. wifi NAME PSK TEXT
 wifi() {
@@ -342,6 +569,7 @@ wifi wifiquote '"pass"word1"' "a password with a quote in it kept"
 echo "The power key (Pi 400: Fn+F10) shuts down"
 run powerkey "" "$(key $POWER 1200)1260 quit\n"
 check_log powerkey "power off requested" "the power key powers off"
+fi
 
 echo
 if [ $FAILED -eq 0 ]; then

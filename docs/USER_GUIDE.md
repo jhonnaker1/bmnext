@@ -20,6 +20,8 @@ machines' speed or more. The Pi 4 kernel hasn't been tried on a Pi 4 yet.
 | `previous.cfg`   | Previous's settings: the machine, ROMs, memory, the disks (written by Previous when the menu changes them) |
 | `roms/`          | The NeXT's ROMs: your own (see ROMs)                        |
 | `disks/`         | For your disk images (any folder works)                     |
+| `screencaptures/` | Screen captures (see Screen captures)                      |
+| `profiles/`      | Profiles other than Main (see Profiles)                     |
 | `firmware/`      | Wi-Fi firmware                                              |
 
 The NeXT writes straight to its disk images on the card, and BMNeXT pushes
@@ -55,7 +57,10 @@ Disks); then it starts from that disk.
   optical disk images.
 - **Floppy Drive**: the 2.88 MB floppy drive of the 68040 machines.
 
-Changing a hard disk restarts the NeXT.
+Changing a hard disk restarts the NeXT, and so does making a SCSI disk
+something else or connecting a drive. A CD-ROM, an optical disk or a floppy
+in a drive that is there already is changed while the NeXT runs; eject it in
+NeXTSTEP first, as on a real NeXT. An image can be in one drive only.
 
 **USB sticks.** Disk images can be on a USB stick (FAT32, exFAT or FAT16),
 up to three at once. While a stick is plugged in, the menu's file browser has a
@@ -89,6 +94,7 @@ and the NeXT stops while it's open. The arrow keys (or the D-pad) move,
 | Video         | Screen size, CRT effect, smooth scaling, disk activity |
 | Sound         | Volume, HDMI or the headphone jack |
 | Network       | The Pi's Ethernet or Wi-Fi, the web UI |
+| Profiles      | More than one NeXT, each with its own settings (see Profiles) |
 | About         | Versions, the machine, the display, how fast the emulation runs |
 
 The menu's last line shows how fast the emulation runs, as a percentage of
@@ -98,6 +104,38 @@ The NeXT's settings (machine, ROM, disks) are Previous's, kept in
 `previous.cfg`; a change that needs it restarts the NeXT, as in Previous's
 own settings dialog. BMNeXT's own (video, sound, network) are kept in
 `bmnext.cfg`.
+
+## Profiles
+
+A profile is a NeXT with its own machine, ROM, memory, boot options and
+disks: one for NeXTSTEP 3.3 on a NeXTcube and one for OPENSTEP 4.2 on a
+Turbo Color, say. Without any there is one, **Main**.
+
+*Profiles* in the menu has:
+
+- *Switch to*: restarts the NeXT as another profile. Shut NeXTSTEP down
+  first. BMNeXT starts the same one at the next power-on.
+- *New Profile from the Settings Now...*: asks for a name, and makes a
+  profile with the settings as they are. The NeXT goes on running, as the
+  new profile: what is changed from then on is changed in it only.
+- *Rename This Profile...* and *Delete a Profile*: not Main, and not the one
+  running for Delete. Disk images are never deleted.
+
+Two profiles can use the same disk image: it is one disk, not a copy. The
+video, sound and network settings are the same in all profiles.
+
+Main's settings are `previous.cfg` in the card's root; another's are in a
+folder of its own, `profiles/<name>/previous.cfg`, with its name in
+`profile.txt`. `profiles/active.txt` has the one to start. If that can't be
+read, BMNeXT starts Main and says so.
+
+## Screen captures
+
+**Shift+F12** saves the NeXT's screen as it is, 1120x832 in its own colours
+and without the CRT effect or the menu, as a PNG in the card's
+`screencaptures` folder: `000001-nextstation-turbo-color.png`, and so on.
+With a NeXTdimension it is the screen being shown. The web UI takes them too,
+and has a page to see, download and delete them.
 
 ## Keyboard and mouse
 
@@ -114,7 +152,8 @@ keyboard doesn't have, as in Previous:
 | F1 and F2, Page Down and Page Up | Brightness down and up |
 
 *Machine*, *Swap Command and Alt* swaps those two. Caps Lock holds Shift,
-as on a NeXT keyboard (which has none). F12 is BMNeXT's menu; the Pi's own
+as on a NeXT keyboard (which has none). F12 is BMNeXT's menu, and Shift+F12
+saves a screen capture; the Pi's own
 power key (a Pi 400's Fn+F10) shuts the Pi down.
 
 A USB mouse is the NeXT's mouse, with its left and right buttons. Its
@@ -253,17 +292,24 @@ The web UI has:
   throttling warnings and free space on the card. Buttons to **Restart**
   the NeXT (as switching it off and on), **Reboot** BMNeXT, **Shut
   Down** (the Pi halts; switch it off, then on again to restart; a Pi 400
-  switches itself off, and its power key starts it again), and **Disable
-  Web UI** until the next reboot.
+  switches itself off, and its power key starts it again), **Take Screen
+  Capture**, and **Disable Web UI** until the next reboot. **Disks** has
+  what is in the NeXT's drives, with a button to eject each.
 - **Files**: browse the SD card and USB sticks (a button for each drive,
   while a stick is plugged in; reload the page after plugging one in);
   upload (or drag and drop) files into a
   folder, download, rename, delete, and create folders. Clicking a disk
-  image (`.dsk`, `.img`, `.dd`, `.hd`, `.raw`) **starts it**: it becomes
-  the NeXT's first SCSI hard disk and the NeXT starts from it. `cmdline.txt`, `config.txt`,
+  image (`.dsk`, `.img`, `.dd`, `.hd`, `.sd`, `.raw`) **starts it**: it becomes
+  the NeXT's first SCSI hard disk and the NeXT starts from it. A disk image's
+  *Actions* also put it in a drive: the floppy drive, a CD-ROM drive, an
+  optical drive, or as another hard disk; it asks first if the NeXT has to
+  restart for it. `cmdline.txt`, `config.txt`,
   `bmnext.cfg`, `previous.cfg` and `wpa_supplicant.conf` can be **edited**
   in the browser; changes take effect after a reboot, and the previous
   version is kept as `.bak`.
+- **Screen Captures**: the list or a gallery of them; click one to see it.
+- **Profiles**: what each sets up; switch, make, rename and delete them, and
+  edit their settings (see Profiles).
 
 Uploads can't overwrite `cmdline.txt`, `config.txt` or `wpa_supplicant.conf`
 (edit them instead), or anything in `firmware`. Everything else, including

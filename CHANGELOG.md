@@ -1,7 +1,23 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-22)
 
+- Screen captures: Shift+F12 saves the NeXT's screen (not the menu) as a PNG
+  in the card's `screencaptures` folder. So does the web UI, which has a page
+  to see, download and delete them
+- Profiles: more than one NeXT on the card, each with its own machine, ROM,
+  memory and disks, in the menu and on a page of the web UI. Switching
+  restarts the NeXT, not the Pi
+- The web UI shows the disks in the NeXT's drives, ejects them, and puts disk
+  images from the Files page in them
+- A CD-ROM, optical disk or floppy put in or taken out in the menu gets to the
+  running NeXT: only the setting changed, and the NeXT didn't see it until it
+  restarted
+- A hard disk ejected in the menu stays out: it was back when the NeXT
+  restarted
+- One disk image can't be put in two drives
+- The menu lists disk images ending in `.sd` and `.dd`, and covers the
+  screen's last lines
 - The NeXT's disks are written and read in bigger pieces: a write was 512
   bytes at a time, 2 to 3 ms each on an SD card, and the NeXT waited for
   every one, so saving a megabyte stopped it for seconds. Writes that

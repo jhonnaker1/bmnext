@@ -24,7 +24,7 @@ Its notice is in [`sdcard/licenses/previous.txt`](../sdcard/licenses/previous.tx
 
 ## zlib
 
-BMNeXT incorporates [zlib](https://zlib.net/) 1.3.2 (the `third_party/zlib` submodule), for gzipped disk images, under the zlib licence. Its notice is in [`sdcard/licenses/zlib.txt`](../sdcard/licenses/zlib.txt).
+BMNeXT incorporates [zlib](https://zlib.net/) 1.3.2 (the `third_party/zlib` submodule), for gzipped disk images and screen captures, under the zlib licence. Its notice is in [`sdcard/licenses/zlib.txt`](../sdcard/licenses/zlib.txt).
 
 ## BMAtariST
 
@@ -40,7 +40,7 @@ BMApple2, and so BMNeXT, is based on [BMCoco](https://github.com/jhonnaker1/bmco
 
 ## BMA800XL
 
-BMCoco, and so BMNeXT, is a fork of [BMA800XL](https://github.com/aminch/bma800xl), the bare metal Atari 800XL emulator for the Raspberry Pi, under the GNU General Public License version 3. Its kernel, display, sound, network and web UI code is used here, including its Raspberry Pi 4 and Pi 5 display, sound and GPU drivers, its Pi 5 fan control and its USB sticks, merged up to BMA800XL 1.4.6 (without its Updater, USB paddles, Trak-ball and R: device).
+BMCoco, and so BMNeXT, is a fork of [BMA800XL](https://github.com/aminch/bma800xl), the bare metal Atari 800XL emulator for the Raspberry Pi, under the GNU General Public License version 3. Its kernel, display, sound, network and web UI code is used here, including its Raspberry Pi 4 and Pi 5 display, sound and GPU drivers, its Pi 5 fan control and its USB sticks, merged up to BMA800XL 1.4.6 (without its Updater, USB paddles, Trak-ball and R: device). The web UI's Screen Captures and Profiles pages and its pop-up questions are from there too; the Profiles page and pop-ups are by aminch (the Profiles page first for BMC64), under the GNU General Public License version 3 or later.
 
 ## circle-stdlib
 

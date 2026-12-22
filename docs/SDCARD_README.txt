@@ -18,6 +18,7 @@ Keys:
   F12               BMNeXT's menu       Windows           Command
   Alt               Alternate           F10 or Delete     Power
   F5/F6, End/Home   Volume down/up      F1/F2, PgDn/PgUp  Brightness
+  Shift+F12         Saves a screen capture
 
 Networking: choose Ethernet or Wi-Fi under Network in the menu (or add
 network=ethernet or network=wifi to cmdline.txt), then open the address

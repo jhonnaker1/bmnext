@@ -14,8 +14,9 @@
  * menu.c and osd.c.
  *
  * Settings: Previous's own (machine, ROM, memory, disks...) are kept in
- * previous.cfg in the card's root, which Previous reads and writes itself;
- * BMNeXT's (video, sound volume, network) in bmnext.cfg.
+ * previous.cfg in the card's root (or a profile's folder: profiles.c), which
+ * Previous reads and writes itself; BMNeXT's (video, sound volume, network)
+ * in bmnext.cfg.
  *
  * ROMs: the NeXT's ROMs are Apple's (NeXT's) and don't come with BMNeXT.
  * They go in the card's roms folder; when the one previous.cfg names isn't
@@ -39,7 +40,11 @@
 
 #include "../host.h"
 #include "bmnext.h"
+#include "media.h"
 #include "osd.h"
+#include "profiles.h"
+#include "screen_capture.h"
+#include "webjob.h"
 
 /* Previous's (its host.h, host_next.c), which names its own host_sleep_us()
    like the kernel's. */
@@ -295,6 +300,24 @@ int bmnext_dimension_rom_found(void)
 	       || found_rom[ROM_ND][0] != '\0';
 }
 
+int bmnext_rom_found(char *missing, size_t size)
+{
+	const char *rom = ConfigureParams.System.nMachineType == NEXT_CUBE030
+	                  ? ConfigureParams.Rom.szRom030FileName
+	                  : ConfigureParams.System.bTurbo ? ConfigureParams.Rom.szRomTurboFileName
+	                                                  : ConfigureParams.Rom.szRom040FileName;
+	if (!File_Exists(rom)) {
+		snprintf(missing, size, "%s", bmnext_machine_text());
+		return FALSE;
+	}
+	if (ConfigureParams.Dimension.board[0].bEnabled
+	    && !File_Exists(ConfigureParams.Dimension.board[0].szRomFileName)) {
+		snprintf(missing, size, "NeXTdimension board");
+		return FALSE;
+	}
+	return TRUE;
+}
+
 /* BMNeXT's choices over previous.cfg's, before Previous starts. */
 static void startup_settings(void)
 {
@@ -344,6 +367,15 @@ void bmnext_settings_apply(int force_reset)
 	bmnext_video_settings_changed();
 }
 
+void bmnext_settings_load(const char *config_file)
+{
+	/* As at the start (main_next.c). */
+	Configuration_SetDefault();
+	snprintf(sConfigFileName, sizeof sConfigFileName, "%s", config_file);
+	Configuration_Load(NULL);
+	startup_settings();
+}
+
 /* ---- Resets ------------------------------------------------------------------- */
 
 void bmnext_cold_reset(void)
@@ -387,21 +419,20 @@ void emu_autostart_interrupt(const char *path)
 
 int bmnext_pending_requests(void)
 {
-	return request_power >= 0 || request_coldstart || request_autostart;
+	return request_power >= 0 || request_coldstart || request_autostart
+	       || bmnext_job_pending();
 }
 
 /* The web UI's "start this file": a disk image becomes the NeXT's first
    SCSI hard disk, and the NeXT starts again from it. */
 static void autostart(const char *path)
 {
-	SCSIDISK *t = &ConfigureParams.SCSI.target[0];
+	char why[120];
 	printf("Web UI: starting %s\n", path);
-	bmnext_settings_begin();
-	snprintf(t->szImageName, sizeof t->szImageName, "%s", path);
-	t->nDeviceType = SD_HARDDISK;
-	t->bDiskInserted = true;
-	ConfigureParams.Boot.nBootDevice = BOOT_SCSI;
-	bmnext_settings_apply(TRUE);
+	if (!bmnext_media_start(path, why, sizeof why)) {
+		printf("Web UI: %s\n", why);
+		osd_notify(why);
+	}
 }
 
 static void power(int off)
@@ -416,6 +447,7 @@ static void power(int off)
 
 static void handle_requests(void)
 {
+	bmnext_do_jobs(JOBS_RUNNING);
 	if (request_autostart) {
 		__sync_synchronize();
 		autostart(autostart_path);
@@ -434,6 +466,7 @@ static void handle_requests(void)
 }
 
 static double last_sync_time;
+static int previous_stopped;
 
 void bmnext_idle(void)
 {
@@ -443,8 +476,13 @@ void bmnext_idle(void)
 		last_sync_time = now;
 		sync_files();
 	}
-	if (request_power >= 0)
-		handle_requests();
+	bmnext_do_captures();
+	bmnext_do_jobs(previous_stopped ? JOBS_STOPPED : JOBS_MENU);
+	if (request_power >= 0) {
+		int off = request_power;
+		request_power = -1;
+		power(off);
+	}
 }
 
 /* ---- Running ------------------------------------------------------------- */
@@ -586,6 +624,7 @@ void bmnext_tick(void)
 		bmnext_screen_copy(TRUE);
 		next_frame = host_time();
 	}
+	bmnext_do_captures();
 	if (now - last_second >= 1.0) {
 		last_second = now;
 		t = host_time();
@@ -639,6 +678,7 @@ static void stopped(const char *why)
 {
 	char text[FILENAME_MAX + 160];
 	snprintf(text, sizeof text, "%s. The log (see the User Guide) says more.", why);
+	previous_stopped = TRUE;
 	osd_open();
 	osd_message(text, FALSE);
 	for (;;) {
@@ -672,7 +712,9 @@ void bmnext_main(void)
 
 	/* Previous's home folder (where it would keep its files) is the card. */
 	setenv("HOME", bmnext_sd_root(), 1);
-	bmnext_card_path(previous_cfg, sizeof previous_cfg, "", "previous.cfg");
+	bmnext_profiles_start(previous_cfg, sizeof previous_cfg);
+	if (bmnext_profiles_message()[0] != '\0')
+		osd_notify(bmnext_profiles_message());
 
 	next_frame = last_second = speed_since = host_time();
 	bmnext_previous_run(previous_cfg, startup_settings, &why);
