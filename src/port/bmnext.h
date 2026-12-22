@@ -113,6 +113,15 @@ int bmnext_speed_percent(void);
    the log (platform.c): seconds, added up since the last report. */
 enum { PROF_FRAMES, PROF_NETWORK, PROF_SOUND, PROF_FILES, PROF_SLEEP, PROF_KINDS };
 extern double bmnext_prof[PROF_KINDS];
+/* Adds the time since START (host_time()) to KIND, and keeps the longest. */
+void bmnext_prof_add(int kind, double start);
+/* The NeXT's CPU cycles so far, and how many a second its real CPU has. */
+unsigned long long bmnext_cycles(double *per_second);
+
+/* ---- disktime.c ----------------------------------------------------------- */
+
+/* Logs how long the NeXT waited for its disks since the last call. */
+void bmnext_disk_report(void);
 
 /* ---- enet_next.c (or nonet.c) --------------------------------------- */
 

@@ -85,6 +85,9 @@ $(OUT)/previous/%.o: $(PREVIOUS)/%.cpp $(GEN)/cputbl.h
 	@mkdir -p $(dir $@)
 	@$(CXX) $(PREVIOUS_CXX_FLAGS) -c -o $@ $<
 
+$(addprefix $(OUT)/previous/,$(PREVIOUS_DISK_OBJS)): PREVIOUS_FLAGS += $(PREVIOUS_DISK_CFLAGS)
+$(addprefix $(OUT)/previous/,$(PREVIOUS_DISK_OBJS)): $(ROOT)/src/port/previous.mk
+
 $(OUT)/previous/%.o: $(PREVIOUS)/%.c $(GEN)/cputbl.h
 	@mkdir -p $(dir $@)
 	@$(CC) $(PREVIOUS_FLAGS) -c -o $@ $<

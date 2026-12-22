@@ -479,7 +479,29 @@ static void show_frame(void)
 
 static int speed_seconds;
 static double speed_since;
+static double next_seconds; /* of the NeXT's time, since the last report */
+
+/* Every second: a restart sets the NeXT's cycle counter back to 0. */
+static void count_next_time(void)
+{
+	static unsigned long long last_cycles;
+	double per_second;
+	unsigned long long cycles = bmnext_cycles(&per_second);
+	if (per_second > 0)
+		next_seconds += (cycles >= last_cycles ? cycles - last_cycles : cycles) / per_second;
+	last_cycles = cycles;
+}
+
 double bmnext_prof[PROF_KINDS];
+static double prof_longest[PROF_KINDS];
+
+void bmnext_prof_add(int kind, double start)
+{
+	double took = host_time() - start;
+	bmnext_prof[kind] += took;
+	if (took > prof_longest[kind])
+		prof_longest[kind] = took;
+}
 
 /* Every 10 s, for the log: how fast the NeXT runs, the ARM's clock, and
    what part of the time went to other things than the NeXT's CPU. */
@@ -518,6 +540,20 @@ static void report_speed(double now)
 			snprintf(text + n, sizeof text - n, "; i860 %.1f MHz", cycles / span / 1e6);
 	}
 	printf("%s\n", text);
+	{
+		/* The speed above is that of the last two seconds or so; this is
+		   the whole time's (less while the menu was open). */
+		n = snprintf(text, sizeof text, "BMNeXT: average speed %d%% over %.0f s; longest at once:",
+		             span > 0 ? (int) (next_seconds * 100.0 / span + 0.5) : 0, span);
+		next_seconds = 0;
+		for (i = 0; i < PROF_SLEEP; i++) {
+			n += snprintf(text + n, sizeof text - n, " %s %.1f ms", names[i],
+			              prof_longest[i] * 1000.0);
+			prof_longest[i] = 0;
+		}
+		printf("%s\n", text);
+	}
+	bmnext_disk_report();
 	speed_since = now;
 }
 
@@ -526,11 +562,11 @@ void bmnext_tick(void)
 	double now = host_time();
 	double t = now;
 	enet_next_poll();
-	bmnext_prof[PROF_NETWORK] += host_time() - t;
+	bmnext_prof_add(PROF_NETWORK, t);
 	if (now >= next_frame) {
 		t = host_time();
 		show_frame();
-		bmnext_prof[PROF_FRAMES] += host_time() - t;
+		bmnext_prof_add(PROF_FRAMES, t);
 		next_frame += 1.0 / refresh_rate;
 		if (now - next_frame > 0.25 || next_frame - now > 0.25)
 			next_frame = now + 1.0 / refresh_rate;
@@ -548,8 +584,9 @@ void bmnext_tick(void)
 		last_second = now;
 		t = host_time();
 		sync_files();
-		bmnext_prof[PROF_FILES] += host_time() - t;
+		bmnext_prof_add(PROF_FILES, t);
 		show_network_address();
+		count_next_time();
 		/* How fast the NeXT runs, for the log (the menu shows it too). */
 		if (++speed_seconds >= 10) {
 			speed_seconds = 0;

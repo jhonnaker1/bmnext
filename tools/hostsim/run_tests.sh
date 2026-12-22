@@ -249,6 +249,12 @@ else
 fi
 check_cfg blank previous.cfg "^szImageName0 = .*disks/blank105\.sd" "it is SCSI disk 0"
 check_log blank "SCSI disk 0: Insert .*blank105\.sd" "the NeXT has it"
+# A disk to start from, with nothing on it: the ROM reads it at least once.
+mkdir -p "$OUT/disktime"
+dd if=/dev/zero of="$OUT/disktime/zero.sd" bs=1024 count=10240 2>/dev/null
+run disktime "" '1900 quit\n' 'nMachineType = 0\n[Boot]\nnBootDevice = 1\n[HardDisk]\nnDeviceType0 = 1\nszImageName0 = zero.sd\n'
+check_log disktime "BMNeXT: disk: [1-9][0-9]* reads [0-9]+ KB" "the log has the time the disk's reads took"
+check_log disktime "BMNeXT: average speed (9[0-9]|10[0-9])% over 1[0-9] s" "and the average speed"
 # A disk on a USB stick (BMNEXT_USB: the folder usb/): Menu, Disks, SCSI
 # Disk 0, Insert a Disk Image (one down); the browser opens in disks/; up
 # to "[ Drives ]", the second drive (the stick) and its first file.

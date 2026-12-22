@@ -177,6 +177,7 @@ with `tools/gen_webui_assets.py` whenever an asset changes.
 | `src/port/dialogs.c`         | What Previous asks its dialogs              |
 | `src/port/statusbar.c`       | The disk activity light                     |
 | `src/port/menu.c`, `osd.c`   | The menu and its on-screen display          |
+| `src/port/disktime.c`        | Times the NeXT's disk reads and writes, for the log |
 | `src/port/fswrap.c`          | `stat()` of the SD card's root, which FatFs can't do (`--wrap=stat`) |
 | `src/port/posix_extra.c`     | timegm(), scandir(), utime(), access(), chmod() for newlib |
 | `src/port/compat/`           | Included before Previous's files, and the SDL types its host.h names |

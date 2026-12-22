@@ -89,6 +89,12 @@ int bmnext_speed_percent(void)
 	return (int) (speedFactor * 100.0 + 0.5);
 }
 
+unsigned long long bmnext_cycles(double *per_second)
+{
+	*per_second = ConfigureParams.System.nCpuFreq * 1e6;
+	return nCyclesMainCounter;
+}
+
 /* ---- Pausing ---------------------------------------------------------------- */
 
 bool Main_PauseEmulation(bool visualize)

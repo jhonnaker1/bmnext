@@ -65,7 +65,7 @@ static void write_frames(const int16_t *samples, unsigned n)
 	double t = host_time();
 	if (v >= 100) {
 		host_sound_write(samples, n);
-		bmnext_prof[PROF_SOUND] += host_time() - t;
+		bmnext_prof_add(PROF_SOUND, t);
 		return;
 	}
 	while (n > 0) {
@@ -76,7 +76,7 @@ static void write_frames(const int16_t *samples, unsigned n)
 		samples += chunk * 2;
 		n -= chunk;
 	}
-	bmnext_prof[PROF_SOUND] += host_time() - t;
+	bmnext_prof_add(PROF_SOUND, t);
 }
 
 /* ---- Output ---------------------------------------------------------------- */

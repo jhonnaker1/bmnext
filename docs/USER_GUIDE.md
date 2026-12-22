@@ -319,6 +319,10 @@ and going, network status, and Previous's own messages (the ROM loaded,
 disks inserted, anything it didn't like). Every 10 seconds it notes how
 fast the NeXT runs, the Pi's CPU clock and temperature, and what part of
 the emulator's time went to the picture, the network, sound and waiting.
+Below that come the average speed over the 10 seconds, the longest single
+wait of each kind, and how long the NeXT waited for its disks: the reads
+and writes, their time, the longest one and how many took over 50 ms. A
+wait of a quarter of a second or more gets a line of its own.
 Choose where it goes with `enable_logging` in `cmdline.txt`:
 
 - **Off** (the default, also when `enable_logging` isn't set): no log.

@@ -164,6 +164,9 @@ $(BUILD)/previous/slirp/%.o: $(PREVIOUS)/slirp/%.c src/port/compat/bmnet.h
 	@echo "  CC    $<"
 	@$(CC) $(CFLAGS) $(PREVIOUS_FLAGS) $(BMNET_FLAGS) -c -o $@ $<
 
+$(addprefix $(BUILD)/previous/,$(PREVIOUS_DISK_OBJS)): PREVIOUS_FLAGS += $(PREVIOUS_DISK_CFLAGS)
+$(addprefix $(BUILD)/previous/,$(PREVIOUS_DISK_OBJS)): src/port/previous.mk
+
 $(BUILD)/previous/%.o: $(PREVIOUS)/%.c $(GEN)/cputbl.h
 	@mkdir -p $(dir $@)
 	@echo "  CC    $<"

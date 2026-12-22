@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The log shows how long the NeXT waited for its disks every 10 seconds,
+  any single wait of a quarter of a second or more, and the average speed
+
 From BMMacintosh 0.4.0, BMDOS and BMAtariST:
 
 - Pi 4 and 5: three picture buffers and display lists instead of two, so
